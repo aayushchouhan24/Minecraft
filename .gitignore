@@ -1,1 +1,11 @@
 .env
+node_modules
+.turbo
+.next
+.vercel
+.cache
+.DS_Store
+
+# Compiled Output
+dist
+build

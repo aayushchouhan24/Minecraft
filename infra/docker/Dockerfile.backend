@@ -1,0 +1,36 @@
+FROM node:20-alpine AS base
+RUN npm install -g pnpm
+
+# Install dependencies
+FROM base AS deps
+WORKDIR /app
+COPY package.json pnpm-workspace.yaml pnpm-lock.yaml* ./
+COPY packages/shared-types/package.json ./packages/shared-types/
+COPY packages/auth-utils/package.json ./packages/auth-utils/
+COPY packages/manifest-schema/package.json ./packages/manifest-schema/
+COPY apps/backend/package.json ./apps/backend/
+RUN pnpm install --frozen-lockfile --filter @sherycraft/backend...
+
+# Build
+FROM deps AS builder
+WORKDIR /app
+COPY packages/ ./packages/
+COPY apps/backend/ ./apps/backend/
+COPY tsconfig.base.json ./
+RUN pnpm --filter @sherycraft/backend build
+
+# Production image
+FROM node:20-alpine AS runner
+RUN npm install -g pnpm
+WORKDIR /app
+
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/packages ./packages
+COPY --from=builder /app/apps/backend/dist ./apps/backend/dist
+COPY --from=builder /app/apps/backend/package.json ./apps/backend/
+COPY package.json pnpm-workspace.yaml ./
+
+ENV NODE_ENV=production
+EXPOSE 4000
+
+CMD ["node", "apps/backend/dist/index.js"]
