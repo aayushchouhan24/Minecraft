@@ -5,7 +5,7 @@ node_modules
 .vercel
 .cache
 .DS_Store
-
+cloudflared.log
 # Compiled Output
 dist
 build

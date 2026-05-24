@@ -19,10 +19,21 @@ const ClientPackManifestSubSchema = new Schema(
     java: { type: String, required: true },
     ramRecommendedGb: { type: Number, required: true },
     server: {
-      ip: { type: String, required: true },
+      ip: { type: String, default: '' },
       port: { type: Number, required: true },
     },
-    hashes: { type: Map, of: String, default: {} },
+    assets: {
+      type: [
+        {
+          id: { type: String, required: true },
+          type: { type: String, enum: ['mod', 'plugin', 'resourcepack', 'shader', 'config'], required: true },
+          filename: { type: String, required: true },
+          url: { type: String, required: true },
+          hash: { type: String, required: true },
+        },
+      ],
+      default: [],
+    },
     bannerUrl: { type: String, default: null },
     iconUrl: { type: String, default: null },
     changelog: { type: String, default: null },
@@ -35,8 +46,8 @@ const ClientPackManifestSubSchema = new Schema(
 const PackSchema = new Schema<PackDocument>(
   {
     manifest: { type: ClientPackManifestSubSchema, required: true },
-    pixxoFileId: { type: String, required: true },
-    downloadUrl: { type: String, required: true },
+    pixxoFileId: { type: String, default: null },
+    downloadUrl: { type: String, default: null },
     featured: { type: Boolean, default: false },
     playerCount: { type: Number, default: 0 },
   },

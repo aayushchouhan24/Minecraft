@@ -70,7 +70,8 @@ export default function Navbar() {
               )}
               <span className="pixel-user-name">{user.username}</span>
             </Link>
-            <button onClick={logout} className="pixel-btn pixel-btn-red" style={{ padding: '8px 16px', fontSize: 10 }}>
+            <button onClick={logout} className="pixel-btn pixel-btn-red" title="Logout" style={{ padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+              <img src="https://minecraft.wiki/images/Pale_Oak_Wall_Hanging_Sign_%28S%29_JE3.png?a7550" alt="Sign" width={18} style={{ imageRendering: 'pixelated' }} />
               Logout
             </button>
           </>

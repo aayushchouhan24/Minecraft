@@ -92,15 +92,40 @@ export function loadPrivateKey(): string {
   return Buffer.from(b64, 'base64').toString('utf-8');
 }
 
-/**
- * Load RSA public key from base64-encoded env var
- */
 export function loadPublicKey(): string {
   const b64 = process.env.JWT_PUBLIC_KEY_BASE64;
   if (!b64) {
     throw new Error('JWT_PUBLIC_KEY_BASE64 is not set in environment');
   }
   return Buffer.from(b64, 'base64').toString('utf-8');
+}
+
+/**
+ * Sign a JWT for an EC2 agent using a symmetric secret
+ */
+export function signAgentToken(serverId: string): string {
+  const secret = process.env.AGENT_SECRET;
+  if (!secret) throw new Error('AGENT_SECRET is not set in environment');
+
+  const payload = {
+    serverId,
+    role: 'agent' as UserRole
+  };
+
+  return jwt.sign(payload, secret, {
+    expiresIn: '24h'
+  });
+}
+
+/**
+ * Verify an EC2 agent JWT
+ */
+export function verifyAgentToken(token: string): { serverId: string; role: string } {
+  const secret = process.env.AGENT_SECRET;
+  if (!secret) throw new Error('AGENT_SECRET is not set in environment');
+
+  const decoded = jwt.verify(token, secret);
+  return decoded as { serverId: string; role: string };
 }
 
 export type { JWTPayload, UserRole };

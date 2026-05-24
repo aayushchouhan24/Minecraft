@@ -22,6 +22,8 @@ import packsRouter from './routes/packs.js';
 import serversRouter from './routes/servers.js';
 import telemetryRouter from './routes/telemetry.js';
 import playersRouter from './routes/players.js';
+import agentRouter from './routes/agent.js';
+import searchRouter from './routes/search.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 // ============================================================
@@ -31,6 +33,7 @@ import { errorHandler } from './middleware/errorHandler.js';
 // ============================================================
 
 const app = express();
+app.set('trust proxy', 1);
 const httpServer = http.createServer(app);
 
 // -- Socket.IO --
@@ -66,7 +69,14 @@ app.use(express.urlencoded({ extended: true }));
 app.use(compression());
 
 // -- Logging --
-app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'));
+app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev', {
+  skip: (req, res) => {
+    // Skip annoying polling/streaming logs
+    if (req.url.startsWith('/api/servers/') && req.method === 'GET' && (res.statusCode === 304 || res.statusCode === 200)) {return true;}
+    if (req.url.includes('/log') && req.method === 'POST') {return true;}
+    return false;
+  }
+}));
 
 // -- Rate limiting (global) --
 app.use(
@@ -75,6 +85,7 @@ app.use(
     max: 500,
     standardHeaders: true,
     legacyHeaders: false,
+    skip: (req) => req.url.startsWith('/api/agent/'),
     message: { success: false, error: 'Too many requests, please try again later.' },
   })
 );
@@ -98,6 +109,8 @@ app.use('/api/packs', packsRouter);
 app.use('/api/servers', serversRouter);
 app.use('/api/telemetry', telemetryRouter);
 app.use('/api/players', playersRouter);
+app.use('/api/agent', agentRouter);
+app.use('/api/search', searchRouter);
 
 // -- 404 handler --
 app.use((_req, res) => {
@@ -114,6 +127,14 @@ async function bootstrap() {
   try {
     console.log('🌌 SheryCraft Backend — Starting...');
     await connectMongo();
+    
+    // Migrate legacy status values in existing server documents to match standard ServerStatus
+    const { ServerModel } = await import('./db/models/Server.model.js');
+    await ServerModel.updateMany({ status: 'online' }, { status: 'running' });
+    await ServerModel.updateMany({ status: 'offline' }, { status: 'stopped' });
+    await ServerModel.updateMany({ status: 'terminated' }, { status: 'stopped' });
+    await ServerModel.updateMany({ status: 'failed' }, { status: 'error' });
+    
     await connectRedis();
     httpServer.listen(PORT, () => {
       console.log(`✅ Server running on http://localhost:${PORT}`);
@@ -127,4 +148,5 @@ async function bootstrap() {
 
 bootstrap();
 
+// Touch to trigger tsx watch reload
 export { app, httpServer };

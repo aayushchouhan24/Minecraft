@@ -36,12 +36,11 @@ export const SecurityConfigSchema = z.object({
 export const ServerManifestSchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1).max(64),
-  runtime: z.enum(['vanilla', 'arclight', 'arclight-optimized']),
+  runtime: z.enum(['vanilla', 'paper', 'arclight', 'arclight-optimized', 'forge', 'neoforge']),
   minecraftVersion: z.string().regex(/^\d+\.\d+(\.\d+)?$/, 'Must be a valid Minecraft version'),
   neoforge: z.string().min(1),
   tier: ServerTierSchema,
   ram: z.string().regex(/^\d+G$/, 'Must be in format like "16G"'),
-  customMods: z.boolean().default(false),
   security: SecurityConfigSchema,
   domain: z.string().min(1),
   port: z.number().int().min(1024).max(65535),
@@ -60,7 +59,7 @@ export const ClientPackManifestSchema = z.object({
   description: z.string().max(512).default(''),
   version: z.string().min(1),
   minecraft: z.string().regex(/^\d+\.\d+(\.\d+)?$/),
-  loader: z.literal('neoforge'),
+  loader: z.string().default('vanilla'),
   loaderVersion: z.string().min(1),
   java: z.string().min(1),
   ramRecommendedGb: z.number().int().min(2).max(32),
@@ -68,7 +67,13 @@ export const ClientPackManifestSchema = z.object({
     ip: z.string().min(1),
     port: z.number().int().min(1024).max(65535),
   }),
-  hashes: ModFileHashSchema,
+  assets: z.array(z.object({
+    id: z.string().min(1),
+    type: z.enum(['mod', 'plugin', 'resourcepack', 'shader', 'config']),
+    filename: z.string().min(1),
+    url: z.string().url(),
+    hash: z.string().min(1),
+  })).default([]),
   bannerUrl: z.string().url().optional(),
   iconUrl: z.string().url().optional(),
   changelog: z.string().optional(),
@@ -114,11 +119,11 @@ export const RefreshSchema = z.object({
 export const CreateServerSchema = z.object({
   name: z.string().min(1).max(64),
   tier: ServerTierSchema,
-  runtime: z.enum(['vanilla', 'arclight', 'arclight-optimized']),
+  runtime: z.enum(['vanilla', 'paper', 'arclight', 'arclight-optimized', 'forge', 'neoforge']),
   minecraftVersion: z.string().regex(/^\d+\.\d+(\.\d+)?$/, 'Must be a valid Minecraft version'),
-  customMods: z.boolean().default(false),
   securityMode: z.boolean().default(false),
   packId: z.string().optional(),
+  modules: z.array(z.string()).default([]),
 });
 
 export type CreateServerInput = z.infer<typeof CreateServerSchema>;

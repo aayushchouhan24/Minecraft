@@ -28,7 +28,7 @@ router.post('/:id/ban', requireAuth, requireAdmin, async (req: AuthRequest, res:
       { banned: true, banReason: reason ?? 'Violating server rules' },
       { new: true }
     );
-    if (!updated) throw createError('User not found', 404);
+    if (!updated) {throw createError('User not found', 404);}
     res.json({ success: true, data: { message: `${updated.username} banned` } });
   } catch (err) { next(err); }
 });
@@ -40,7 +40,7 @@ router.post('/:id/unban', requireAuth, requireAdmin, async (_req, res: Response,
       { banned: false, banReason: null },
       { new: true }
     );
-    if (!updated) throw createError('User not found', 404);
+    if (!updated) {throw createError('User not found', 404);}
     res.json({ success: true, data: { message: `${updated.username} unbanned` } });
   } catch (err) { next(err); }
 });
@@ -56,7 +56,7 @@ router.post('/:id/role', requireAuth, requireAdmin, async (req, res: Response, n
       { role },
       { new: true }
     );
-    if (!updated) throw createError('User not found', 404);
+    if (!updated) {throw createError('User not found', 404);}
     res.json({ success: true, data: { message: `${updated.username} is now ${role}` } });
   } catch (err) { next(err); }
 });

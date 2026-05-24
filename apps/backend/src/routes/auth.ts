@@ -14,6 +14,7 @@ import { UserModel } from '../db/models/User.model.js';
 import { SessionModel } from '../db/models/Session.model.js';
 import { requireAuth, type AuthRequest } from '../middleware/auth.js';
 import { createError } from '../middleware/errorHandler.js';
+import { generateLauncherToken } from '../services/security.js';
 
 // ============================================================
 // Auth Routes
@@ -83,10 +84,10 @@ router.post('/refresh', async (req, res: Response, next) => {
   try {
     const { refreshToken } = RefreshSchema.parse(req.body);
     const session = await SessionModel.findOne({ refreshToken, revoked: false });
-    if (!session || session.expiresAt < new Date()) throw createError('Invalid or expired refresh token', 401);
+    if (!session || session.expiresAt < new Date()) {throw createError('Invalid or expired refresh token', 401);}
 
     const user = await UserModel.findById(session.userId);
-    if (!user || user.banned) throw createError('User not found or banned', 401);
+    if (!user || user.banned) {throw createError('User not found or banned', 401);}
 
     const privateKey = loadPrivateKey();
     const newSessionId = generateSessionId();
@@ -118,7 +119,7 @@ router.post('/logout', requireAuth, async (req: AuthRequest, res: Response, next
 router.get('/me', requireAuth, async (req: AuthRequest, res: Response, next) => {
   try {
     const user = await UserModel.findById(req.user!.sub);
-    if (!user) throw createError('User not found', 404);
+    if (!user) {throw createError('User not found', 404);}
     res.json({ success: true, data: user.toJSON() });
   } catch (err) {
     next(err);
@@ -151,7 +152,7 @@ router.get('/google', (_req, res: Response) => {
 router.get('/google/callback', async (req, res: Response, next) => {
   try {
     const code = req.query.code as string;
-    if (!code) throw createError('Missing authorization code', 400);
+    if (!code) {throw createError('Missing authorization code', 400);}
 
     // Exchange code → tokens
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
@@ -172,7 +173,7 @@ router.get('/google/callback', async (req, res: Response, next) => {
       headers: { Authorization: `Bearer ${tokens.access_token}` },
     });
     const profile = await profileRes.json() as GoogleUserInfo;
-    if (!profile.email_verified) throw createError('Google email not verified', 400);
+    if (!profile.email_verified) {throw createError('Google email not verified', 400);}
 
     // Find or create user
     let user = await UserModel.findOne({ email: profile.email.toLowerCase() });
@@ -191,12 +192,12 @@ router.get('/google/callback', async (req, res: Response, next) => {
       if (!user.googleId) {
         user.googleId = profile.sub;
         user.provider = 'google' as 'google' | 'local';
-        if (profile.picture) user.avatarUrl = profile.picture;
+        if (profile.picture) {user.avatarUrl = profile.picture;}
         await user.save();
       }
     }
 
-    if (user.banned) return res.redirect(`${FRONTEND_URL}/login?error=banned`);
+    if (user.banned) {return res.redirect(`${FRONTEND_URL}/login?error=banned`);}
 
     const sessionId  = generateSessionId();
     const privateKey = loadPrivateKey();
@@ -228,6 +229,32 @@ router.get('/google/callback', async (req, res: Response, next) => {
     callbackUrl.searchParams.set('token', accessToken);
     callbackUrl.searchParams.set('user', userPayload);
     return res.redirect(callbackUrl.toString());
+  } catch (err) {
+    console.error('Google Auth Error:', err);
+    return res.redirect(`${FRONTEND_URL}/auth/callback?error=google_auth_failed`);
+  }
+});
+
+// ------ Launcher Auth Pipeline ------
+
+router.get('/launcher', requireAuth, async (req: AuthRequest, res: Response, next) => {
+  try {
+    const { launcherVersion, packVersion } = req.query;
+
+    if (!launcherVersion) {
+      throw createError('Launcher version required', 400);
+    }
+
+    const token = generateLauncherToken(
+      req.user!.sub,
+      req.user!.username,
+      req.user!.role,
+      req.user!.sessionId,
+      launcherVersion as string,
+      (packVersion as string) || 'unknown'
+    );
+
+    res.json({ success: true, data: { launcherToken: token } });
   } catch (err) {
     next(err);
   }

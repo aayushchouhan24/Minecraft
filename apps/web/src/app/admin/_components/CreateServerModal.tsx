@@ -6,14 +6,13 @@ import { api } from '../lib/api';
 import { TIER_SPECS } from '@sherycraft/shared-types';
 import type { ServerTier, ServerRuntime } from '@sherycraft/shared-types';
 
-interface Props { onClose: () => void; onCreated: () => void; }
+interface Props { onClose: () => void; onCreated: (serverId?: string) => void; }
 
 export default function CreateServerModal({ onClose, onCreated }: Props) {
   const [name, setName] = useState('');
   const [tier, setTier] = useState<ServerTier>('small');
   const [runtime, setRuntime] = useState<ServerRuntime>('vanilla');
   const [minecraftVersion, setMinecraftVersion] = useState('1.21');
-  const [customMods, setCustomMods] = useState(false);
   const [securityMode, setSecurityMode] = useState(false);
   
   const tierRef = useRef<HTMLDivElement>(null);
@@ -35,24 +34,30 @@ export default function CreateServerModal({ onClose, onCreated }: Props) {
         
         setVanillaVersions(releases.slice(0, 50));
         
-        // Filter for modern versions (1.20+) for Arclight/NeoForge
-        const modern = releases.filter((v: string) => {
-          const parts = v.split('.');
-          if (parts.length >= 2) {
-            return parseInt(parts[1]) >= 20;
-          }
-          return false;
-        });
-        setArclightVersions(modern);
       })
       .catch(err => console.error('Failed to load Mojang versions', err));
+
+    fetch('https://files.hypoglycemia.icu/v1/files/arclight/minecraft')
+      .then(res => res.json())
+      .then(data => {
+        if (data && Array.isArray(data.files)) {
+          // The API returns an array of objects with a 'name' property that represents the minecraft version
+          // Filter for valid versions (e.g. 1.20, 1.21.1) and reverse sort to show latest first
+          const versions = data.files
+            .map((f: any) => f.name)
+            .filter((v: string) => v && v.match(/^1\.\d+(\.\d+)?$/))
+            .sort((a: string, b: string) => b.localeCompare(a, undefined, { numeric: true }));
+          
+          setArclightVersions(versions);
+        }
+      })
+      .catch(err => console.error('Failed to load Arclight versions', err));
   }, []);
 
   // Update version when runtime changes
   useEffect(() => {
-    if (runtime === 'vanilla') setMinecraftVersion(vanillaVersions[0] || '1.21.1');
-    else if (runtime === 'arclight') setMinecraftVersion(arclightVersions[0] || '1.21.1');
-    else if (runtime === 'arclight-optimized') setMinecraftVersion('1.20.1'); // Optimized is specifically tuned for 1.20.1
+    if (runtime === 'vanilla' || runtime === 'paper') {setMinecraftVersion(vanillaVersions[0] || '1.21.1');}
+    else if (runtime.startsWith('arclight') || runtime === 'forge' || runtime === 'neoforge') {setMinecraftVersion(arclightVersions[0] || '1.21.1');}
   }, [runtime, vanillaVersions, arclightVersions]);
 
   async function handleCreate(e: React.FormEvent) {
@@ -60,15 +65,16 @@ export default function CreateServerModal({ onClose, onCreated }: Props) {
     setError('');
     setLoading(true);
     try {
-      await api.post('/api/servers', { 
+      const payload = { 
         name, 
         tier, 
         runtime,
         minecraftVersion,
-        customMods,
         securityMode
-      });
-      onCreated();
+      };
+      const res: any = await api.post('/api/servers', payload);
+      const newServerId = res.data?.data?.manifest?.id;
+      onCreated(newServerId);
     } catch (err: any) {
       setError(err.response?.data?.message || err.message || 'Failed to create server');
     } finally {
@@ -76,18 +82,18 @@ export default function CreateServerModal({ onClose, onCreated }: Props) {
     }
   }
 
-  const versions = runtime === 'vanilla' ? vanillaVersions : runtime === 'arclight' ? arclightVersions : ['1.20.1'];
+  const versions = (runtime === 'vanilla' || runtime === 'paper') ? vanillaVersions : runtime.startsWith('arclight') ? arclightVersions : ['1.20.1'];
 
   // Handle scroll and click outside to close the dropdown if open
   useEffect(() => {
     function handleScroll(e: Event) {
-      if (dropdownRef.current && dropdownRef.current.contains(e.target as Node)) return;
-      if (tierDropdownOpen) setTierDropdownOpen(false);
+      if (dropdownRef.current && dropdownRef.current.contains(e.target as Node)) {return;}
+      if (tierDropdownOpen) {setTierDropdownOpen(false);}
     }
     function handleClickOutside(e: MouseEvent) {
-      if (dropdownRef.current && dropdownRef.current.contains(e.target as Node)) return;
-      if (tierRef.current && tierRef.current.contains(e.target as Node)) return;
-      if (tierDropdownOpen) setTierDropdownOpen(false);
+      if (dropdownRef.current && dropdownRef.current.contains(e.target as Node)) {return;}
+      if (tierRef.current && tierRef.current.contains(e.target as Node)) {return;}
+      if (tierDropdownOpen) {setTierDropdownOpen(false);}
     }
     if (tierDropdownOpen) {
       window.addEventListener('scroll', handleScroll, true);
@@ -126,9 +132,12 @@ export default function CreateServerModal({ onClose, onCreated }: Props) {
             
             <div style={{ marginBottom: 16 }}>
               <label className="pixel-label">Server Type</label>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 {[
                   { id: 'vanilla', name: 'Vanilla', desc: 'Raw Mojang server. Supports all versions. No mods.' },
+                  { id: 'paper', name: 'Paper', desc: 'Plugin optimized server. High TPS.' },
+                  { id: 'forge', name: 'Forge', desc: 'Classic modding API for Forge mods.' },
+                  { id: 'neoforge', name: 'NeoForge', desc: 'Modern fork of Forge. Supports newer mods.' },
                   { id: 'arclight', name: 'Arclight NeoForge', desc: 'Supports Plugins + Mods. Stable versions only.' },
                   { id: 'arclight-optimized', name: 'Arclight Optimized', desc: 'Maximum performance. Pre-installed optimizations.' },
                 ].map(r => {
@@ -153,11 +162,6 @@ export default function CreateServerModal({ onClose, onCreated }: Props) {
               <label className="pixel-label" htmlFor="srv-name">Server Name</label>
               <input id="srv-name" className="pixel-input" value={name} onChange={e => setName(e.target.value)}
                 placeholder="survival, skyblock…" required maxLength={64} />
-              {name && (
-                <div style={{ fontSize: 11, marginTop: 4, fontFamily: 'var(--font-mono)', color: 'var(--c-text-muted)' }}>
-                  → {name.toLowerCase().replace(/\s+/g, '-')}.aayushchouhan.in
-                </div>
-              )}
             </div>
 
             <div style={{ marginBottom: 16 }}>
@@ -233,17 +237,6 @@ export default function CreateServerModal({ onClose, onCreated }: Props) {
                         <div style={{ fontSize: 11, color: 'var(--c-text-muted)' }}>Users must authenticate via the SheryCraft Launcher to join. Adds Whitelist support.</div>
                       </div>
                       <input type="checkbox" style={{ display: 'none' }} checked={securityMode} onChange={(e) => setSecurityMode(e.target.checked)} />
-                    </label>
-
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
-                      <div style={{ width: 40, height: 24, background: customMods ? 'var(--c-blue)' : 'var(--c-border)', position: 'relative', border: '2px solid var(--c-border)', transition: '0.2s', flexShrink: 0 }}>
-                        <div style={{ position: 'absolute', top: 2, left: customMods ? 18 : 2, width: 16, height: 16, background: 'var(--c-white)' }}></div>
-                      </div>
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: 13 }}>Enable Custom Mods</div>
-                        <div style={{ fontSize: 11, color: 'var(--c-text-muted)' }}>Allows uploading custom .jar mods directly to the server folder.</div>
-                      </div>
-                      <input type="checkbox" style={{ display: 'none' }} checked={customMods} onChange={(e) => setCustomMods(e.target.checked)} />
                     </label>
                 
               </div>

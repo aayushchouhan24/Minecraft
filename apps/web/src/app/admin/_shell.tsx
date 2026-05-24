@@ -2,11 +2,10 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 
 export default function AdminShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const pathname = usePathname();
   const [user, setUser] = useState<{ _id: string; username: string; role: string; avatarUrl?: string } | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -47,16 +46,11 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
     );
   }
 
-  const NAV = [
-    { href: '/admin', label: 'Overview' },
-    { href: '/admin/servers', label: 'Servers' },
-    { href: '/admin/modpacks', label: 'Modpacks' },
-  ];
-
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--c-sky)' }}>
-      {/* Top Navbar */}
-      <nav className="pixel-navbar" style={{ background: 'var(--c-white)', borderBottom: '4px solid var(--c-border)', marginBottom: 20, padding: '16px 32px' }}>
+    // Full viewport flex column — navbar fixed, main fills rest
+    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--c-sky)', overflow: 'hidden' }}>
+      {/* Top Navbar — fixed height */}
+      <nav className="pixel-navbar" style={{ background: 'var(--c-white)', borderBottom: '4px solid var(--c-border)', padding: '12px 24px', flexWrap: 'wrap', gap: 12, flexShrink: 0 }}>
         <Link href="/" className="pixel-nav-logo">
           <span style={{ fontSize: 24 }}>🌍</span>
           <span className="pixel-title" style={{ fontSize: 16, textShadow: '2px 2px 0px rgba(0,0,0,0.2)', color: 'var(--c-text)' }}>SheryCraft</span>
@@ -72,34 +66,15 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             )}
             <span className="pixel-user-name">{user.username}</span>
           </div>
-          <button onClick={logout} className="pixel-btn pixel-btn-red" style={{ padding: '8px 16px', fontSize: 10 }}>
+          <button onClick={logout} className="pixel-btn pixel-btn-red" title="Logout" style={{ padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+            <img src="https://minecraft.wiki/images/Pale_Oak_Wall_Hanging_Sign_%28S%29_JE3.png?a7550" alt="Sign" width={18} style={{ imageRendering: 'pixelated' }} />
             Logout
           </button>
         </div>
       </nav>
 
-      <main className="pixel-container">
-        {/* Main Title */}
-        <div style={{ textAlign: 'center', marginBottom: 24, marginTop: 40 }}>
-          <h1 className="pixel-title" style={{ fontSize: 32, marginBottom: 12 }}>
-            Minecraft<br />
-            <span style={{ color: 'var(--c-yellow)' }}>Admin Dashboard</span>
-          </h1>
-        </div>
-
-        {/* Tab Navigation */}
-        <div className="pixel-tabs" style={{ justifyContent: 'center', marginBottom: 32 }}>
-          {NAV.map(({ href, label }) => {
-            const active = pathname === href;
-            return (
-              <Link key={href} href={href} className={`pixel-tab ${active ? 'active' : ''}`}>
-                {label}
-              </Link>
-            );
-          })}
-        </div>
-
-        {/* Page Content */}
+      {/* Main content — flex: 1 fills remaining height, overflow-y for scroll on non-console pages */}
+      <main className="pixel-container" style={{ flex: 1, overflowY: 'auto', overflowX: 'hidden', paddingTop: 24, paddingBottom: 40, display: 'flex', flexDirection: 'column' }}>
         {children}
       </main>
     </div>

@@ -1,5 +1,5 @@
-// @ts-ignore — Pixxo SDK is a drop-in ImageKit replacement, no bundled types
-import Pixxo from '@sarangkale66/pixxo-sdk-node';
+// @ts-ignore
+import { Pixxo } from '@sarangkale66/pixxo-sdk-node';
 import crypto from 'crypto';
 
 // ============================================================

@@ -1,241 +1,365 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useEffect, useState, useRef } from 'react';
+import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { io, Socket } from 'socket.io-client';
 import { api } from '../../lib/api';
 import type { ServerInstance, TelemetryMetrics } from '@sherycraft/shared-types';
+import { Play, Square, RotateCcw, Copy } from 'lucide-react';
+import ServerConsole from './ServerConsole';
+import ServerMetricsChart from './ServerMetricsChart';
+import ServerOverview from './_components/ServerOverview';
+import ServerPlayers from './_components/ServerPlayers';
+import ServerBackups from './_components/ServerBackups';
+import ServerSettings from './_components/ServerSettings';
+import ServerFileManager from './_components/ServerFileManager';
+import ServerMods from './_components/ServerMods';
+
+// Maps internal status codes to clean user-facing labels
+const STATUS_LABELS: Record<string, string> = {
+  queued: 'Queued',
+  provisioning_ec2: 'Provisioning Server',
+  creating_instance: 'Creating Instance',
+  instance_booting: 'Booting Instance',
+  fetching_manifest: 'Fetching Configuration',
+  restoring_backup: 'Restoring World Backup',
+  extracting_backup: 'Extracting Backup',
+  installing_runtime: 'Installing Minecraft',
+  resolving_modules: 'Resolving Modules',
+  downloading_mods: 'Downloading Mods',
+  downloading_plugins: 'Downloading Plugins',
+  writing_server_files: 'Writing Configuration',
+  starting_minecraft: 'Launching Minecraft',
+  starting_agent: 'Starting Agent',
+  connecting_agent: 'Connecting Agent',
+  waiting_for_server_ready: 'Waiting for Minecraft...',
+  streaming_logs: 'Streaming Logs',
+  online: 'Online',
+  running: 'Online',
+  stopping: 'Stopping...',
+  saving_world: 'Saving World',
+  creating_backup: 'Creating Backup',
+  requesting_upload_url: 'Preparing Upload',
+  uploading_backup: 'Uploading Backup',
+  backup_uploaded: 'Backup Uploaded',
+  terminated: 'Terminated',
+  offline: 'Offline',
+  failed: 'Failed',
+  provision_failed: 'Provisioning Failed',
+  error: 'Error',
+};
+
+const ACTIVE_STATES = new Set([
+  'provisioning_ec2', 'creating_instance', 'instance_booting', 'fetching_manifest',
+  'restoring_backup', 'extracting_backup', 'installing_runtime', 'resolving_modules',
+  'downloading_mods', 'downloading_plugins', 'writing_server_files', 'starting_minecraft',
+  'starting_agent', 'connecting_agent', 'waiting_for_server_ready', 'streaming_logs',
+]);
 
 export default function ServerMetricsPage() {
   const params = useParams<{ id: string }>();
-  const router = useRouter();
   
-  const [server, setServer] = useState<ServerInstance | null>(null);
-  const [metricsHistory, setMetricsHistory] = useState<TelemetryMetrics[]>([]);
+  const [server, setServer] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   
-  const [securityUpdating, setSecurityUpdating] = useState(false);
-  const [newEmail, setNewEmail] = useState('');
-  const [emailListType, setEmailListType] = useState<'whitelist'|'banlist'>('whitelist');
+  // Live status state — overrides DB status while server is booting
+  const [liveStatus, setLiveStatus] = useState<string | null>(null);
+  const [liveStatusMessage, setLiveStatusMessage] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<'overview' | 'console' | 'files' | 'settings' | 'players' | 'backups' | 'mods'>('overview');
+
+  useEffect(() => {
+    const hash = window.location.hash.replace('#', '');
+    if (['overview', 'console', 'files', 'settings', 'players', 'backups', 'mods'].includes(hash)) {
+      setActiveTab(hash as any);
+    }
+  }, []);
+  const [pack, setPack] = useState<any>(null);
+  const [currentMetrics, setCurrentMetrics] = useState<any>(null);
+  const socketRef = useRef<Socket | null>(null);
+
+  const handleCopyIP = () => {
+    const host = server?.manifest.domain || server?.manifest.ip;
+    if (host) {
+      navigator.clipboard.writeText(host);
+    }
+  };
 
   async function updateSecurity(patch: any) {
-    if (!server) return;
-    setSecurityUpdating(true);
+    if (!server) {return;}
     try {
-      const res = await api.put(`/api/servers/${server.manifest.id}/security`, {
+      const res: any = await api.put(`/api/servers/${server.manifest.id}/security`, {
         enabled: server.manifest.security?.enabled || false,
         whitelistEnabled: server.manifest.security?.whitelistEnabled || false,
         whitelistedEmails: server.manifest.security?.whitelistedEmails || [],
         bannedEmails: server.manifest.security?.bannedEmails || [],
         ...patch
       });
-      setServer(res.data.data);
+      setServer(res.data);
     } catch (err: any) {
       alert(err.message || 'Failed to update security settings');
+    }
+  }
+
+  const [actionLoading, setActionLoading] = useState<boolean>(false);
+  async function serverAction(action: 'start' | 'stop' | 'restart' | 'force-stop') {
+    if (!server) {return;}
+    setActionLoading(true);
+    try {
+      await api.post(`/api/servers/${server.manifest.id}/${action}`);
+      if (action === 'start') {
+        setLiveStatus('provisioning_ec2');
+      } else if (action === 'stop') {
+        setLiveStatus('stopping');
+      } else if (action === 'restart') {
+        setLiveStatus('starting_minecraft');
+      } else if (action === 'force-stop') {
+        setLiveStatus('stopped');
+      }
+    } catch (e) {
+      console.error(e);
+      alert(`Failed to ${action} server`);
     } finally {
-      setSecurityUpdating(false);
+      setActionLoading(false);
     }
   }
 
-  function handleAddEmail(e: React.FormEvent) {
-    e.preventDefault();
-    if (!newEmail || !server) return;
-    if (emailListType === 'whitelist') {
-      const list = [...(server.manifest.security?.whitelistedEmails || [])];
-      if (!list.includes(newEmail)) updateSecurity({ whitelistedEmails: [...list, newEmail] });
-    } else {
-      const list = [...(server.manifest.security?.bannedEmails || [])];
-      if (!list.includes(newEmail)) updateSecurity({ bannedEmails: [...list, newEmail] });
-    }
-    setNewEmail('');
-  }
-
-  function handleRemoveEmail(email: string, type: 'whitelist'|'banlist') {
-    if (!server) return;
-    if (type === 'whitelist') {
-      const list = (server.manifest.security?.whitelistedEmails || []).filter(e => e !== email);
-      updateSecurity({ whitelistedEmails: list });
-    } else {
-      const list = (server.manifest.security?.bannedEmails || []).filter(e => e !== email);
-      updateSecurity({ bannedEmails: list });
-    }
-  }
-
+  // Initial data fetch (once)
   useEffect(() => {
-    async function loadData() {
-      if (!params?.id) return;
+    async function fetchServer() {
       try {
-        const [srvRes, metRes] = await Promise.all([
-          api.get<ServerInstance>(`/api/servers/${params.id}`),
-          api.get<TelemetryMetrics[]>(`/api/telemetry/${params.id}/history?count=10`)
-        ]);
-        setServer(srvRes.data);
-        setMetricsHistory(metRes.data || []);
+        const res: any = await api.get(`/api/servers/${params.id}`);
+        setServer(res.data);
+        if (res.data?.telemetry?.current) {
+          setCurrentMetrics(res.data.telemetry.current);
+        }
       } catch (err: any) {
-        setError(err.message || 'Failed to load metrics');
+        setError(err.message);
       } finally {
         setLoading(false);
       }
     }
     
-    void loadData();
-    const interval = setInterval(() => void loadData(), 5000); // poll every 5s
-    return () => clearInterval(interval);
+    async function fetchPack() {
+      try {
+        const res: any = await api.get(`/api/packs/${params.id}`);
+        if (res.data) {setPack(res.data);}
+      } catch (e) {
+        console.log('No pack found or error', e);
+      }
+    }
+
+    void fetchServer();
+    void fetchPack();
   }, [params.id]);
 
-  if (loading && !server) {
-    return (
-      <div style={{ textAlign: 'center', padding: 100 }}>
-        <h2 className="pixel-title" style={{ color: 'var(--c-text-muted)' }}>LOADING...</h2>
-      </div>
-    );
-  }
+  // Live status via Socket.IO — no more polling!
+  useEffect(() => {
+    if (!params.id) {return;}
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
+    const token = localStorage.getItem('sc_access_token');
 
-  if (error) {
-    return (
-      <div style={{ textAlign: 'center', padding: 100 }}>
-        <div style={{ fontSize: 40, marginBottom: 16 }}>💥</div>
-        <h2 className="pixel-subtitle" style={{ color: 'var(--c-red)' }}>Error loading server</h2>
-        <p style={{ color: 'var(--c-text-muted)' }}>{error}</p>
-        <Link href="/admin/servers" className="pixel-btn pixel-btn-white" style={{ display: 'inline-block', marginTop: 24 }}>
-          ← Back to Servers
-        </Link>
-      </div>
-    );
-  }
+    const socket = io(apiUrl, {
+      path: '/socket.io/',
+      transports: ['websocket'],
+      auth: { token },
+    });
 
-  if (!server) return null;
+    socket.on('connect', () => {
+      // Subscribe to this server's room for live updates
+      socket.emit('subscribe:server', params.id);
+    });
 
-  const currentMetrics = metricsHistory[0] || {
-    tps: 0, ramUsedGb: 0, ramTotalGb: parseInt(server.manifest.ram) || 0, cpuPercent: 0, playerCount: 0
+    socket.on('live_status', (data: { serverId: string; status?: string; statusMessage?: string }) => {
+      if (data.serverId !== params.id) {return;}
+      setServer((prev: any) => {
+        if (!prev) {return prev;}
+        const updates: any = {};
+        if (data.status) {
+          setLiveStatus(data.status);
+          if (data.status === 'online' || data.status === 'running') {updates.status = 'running';}
+          else if (data.status === 'terminated' || data.status === 'offline') {updates.status = 'offline';}
+          else {updates.status = data.status;}
+        }
+        if (data.statusMessage) {
+          updates.statusMessage = data.statusMessage;
+        }
+        return Object.keys(updates).length > 0 ? { ...prev, ...updates } : prev;
+      });
+    });
+
+    // Also listen to legacy status events
+    socket.on('status', (data: { serverId: string; status: string }) => {
+      if (data.serverId !== params.id) {return;}
+      setLiveStatus(data.status);
+      setServer((prev: any) => prev ? { ...prev, status: data.status } : prev);
+    });
+
+    // Listen to telemetry updates
+    socket.on('telemetry', (metrics: any) => {
+      setCurrentMetrics(metrics);
+    });
+
+    socketRef.current = socket;
+    return () => { socket.disconnect(); };
+  }, [params.id]);
+
+  if (loading) {return <div style={{ padding: 40, textAlign: 'center' }}>Loading server metrics...</div>;}
+  if (error || !server) {return <div style={{ padding: 40, color: 'var(--c-red)' }}>Error: {error || 'Server not found'}</div>;}
+
+  const displayMetrics = currentMetrics || {
+    cpuPercent: 0, ramUsedGb: 0, ramTotalGb: server.manifest.ram ? parseFloat(server.manifest.ram) : 0, tps: 20.0, playerCount: 0,
+    diskUsedGb: 0, diskTotalGb: 0,
+    networkRxKbps: 0, networkTxKbps: 0,
+    onlinePlayers: []
   };
 
+  // Resolve display status: prefer live status over DB status
+  const displayStatus = liveStatus || server.status;
+  const isOnline = displayStatus === 'online' || displayStatus === 'running';
+  const isProvisioning = ACTIVE_STATES.has(displayStatus);
+  const displayLabel = STATUS_LABELS[displayStatus] || displayStatus.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase());
+  const badgeClass = isOnline ? 'green' : isProvisioning ? 'blue' : 'white';
+
   return (
-    <>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
-        <div>
-          <h2 className="pixel-title" style={{ fontSize: 24, marginBottom: 8, textShadow: '2px 2px 0px rgba(0,0,0,0.2)' }}>
-            {server.manifest.name}
-          </h2>
-          <div style={{ color: 'var(--c-text-muted)', fontWeight: 600, fontFamily: 'var(--font-mono)' }}>
-            {server.manifest.id} · {server.manifest.domain}
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: 12 }}>
-          <Link href="/admin/servers" className="pixel-btn pixel-btn-white">
-            ← Back
-          </Link>
-          <button className="pixel-btn pixel-btn-blue">
-            💻 Console
-          </button>
-        </div>
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 24 }}>
-        {[
-          { label: 'Status', value: server.status, icon: server.status === 'running' ? '🟢' : '⚪', cls: server.status === 'running' ? 'var(--c-green)' : 'var(--c-text)' },
-          { label: 'TPS', value: currentMetrics.tps.toFixed(1), icon: '⚡', cls: currentMetrics.tps >= 18 ? 'var(--c-green)' : 'var(--c-yellow)' },
-          { label: 'CPU Load', value: `${currentMetrics.cpuPercent.toFixed(1)}%`, icon: '🔥', cls: currentMetrics.cpuPercent > 80 ? 'var(--c-red)' : 'var(--c-text)' },
-          { label: 'Players', value: currentMetrics.playerCount, icon: '👥', cls: 'var(--c-blue)' },
-        ].map(({ label, value, icon, cls }) => (
-          <div key={label} className="pixel-panel" style={{ padding: 16, display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div style={{ fontSize: 24 }}>{icon}</div>
-            <div>
-              <div style={{ fontSize: 20, fontWeight: 900, fontFamily: 'var(--font-pixel)', color: cls, textTransform: 'uppercase' }}>{value}</div>
-              <div style={{ fontSize: 10, fontWeight: 700, fontFamily: 'var(--font-pixel)', textTransform: 'uppercase', color: 'var(--c-text-muted)' }}>{label}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="pixel-panel">
-        <h3 className="pixel-subtitle" style={{ fontSize: 16, marginBottom: 16 }}>RAM Usage</h3>
-        
-        {/* Simple Progress Bar */}
-        <div style={{ width: '100%', height: 32, background: 'var(--c-border)', position: 'relative', border: '4px solid var(--c-border)' }}>
-          <div style={{ 
-            position: 'absolute', top: 0, left: 0, height: '100%', 
-            background: 'var(--c-green)', 
-            width: `${Math.min(100, (currentMetrics.ramUsedGb / (currentMetrics.ramTotalGb || 1)) * 100)}%`,
-            transition: 'width 0.5s ease-in-out'
-          }}></div>
-          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--c-white)', fontFamily: 'var(--font-pixel)', fontSize: 10, textShadow: '1px 1px 0px rgba(0,0,0,0.5)' }}>
-            {currentMetrics.ramUsedGb.toFixed(1)}GB / {currentMetrics.ramTotalGb || server.manifest.ram}
-          </div>
-        </div>
-      </div>
-
-      {server.manifest.runtime !== 'vanilla' && (
-        <div className="pixel-panel" style={{ marginTop: 24, opacity: securityUpdating ? 0.5 : 1 }}>
-          <h3 className="pixel-subtitle" style={{ fontSize: 16, marginBottom: 16, display: 'flex', justifyContent: 'space-between' }}>
-            <span>🛡️ Security & Access Control</span>
-          </h3>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
-            <div>
-              <div style={{ marginBottom: 16 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
-                  <div style={{ width: 40, height: 24, background: server.manifest.security?.enabled ? 'var(--c-green)' : 'var(--c-border)', position: 'relative', border: '2px solid var(--c-border)', transition: '0.2s' }}>
-                    <div style={{ position: 'absolute', top: 2, left: server.manifest.security?.enabled ? 18 : 2, width: 16, height: 16, background: 'var(--c-white)' }}></div>
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 600 }}>Security Mode</div>
-                    <div style={{ fontSize: 11, color: 'var(--c-text-muted)' }}>Require Pixxo Login</div>
-                  </div>
-                  <input type="checkbox" style={{ display: 'none' }} checked={server.manifest.security?.enabled} onChange={(e) => updateSecurity({ enabled: e.target.checked })} />
-                </label>
-              </div>
-
-              <div style={{ marginBottom: 16 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 12, cursor: 'pointer' }}>
-                  <div style={{ width: 40, height: 24, background: server.manifest.security?.whitelistEnabled ? 'var(--c-blue)' : 'var(--c-border)', position: 'relative', border: '2px solid var(--c-border)', transition: '0.2s' }}>
-                    <div style={{ position: 'absolute', top: 2, left: server.manifest.security?.whitelistEnabled ? 18 : 2, width: 16, height: 16, background: 'var(--c-white)' }}></div>
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 600 }}>Whitelist Mode</div>
-                    <div style={{ fontSize: 11, color: 'var(--c-text-muted)' }}>Only whitelisted players can join</div>
-                  </div>
-                  <input type="checkbox" style={{ display: 'none' }} checked={server.manifest.security?.whitelistEnabled} onChange={(e) => updateSecurity({ whitelistEnabled: e.target.checked })} />
-                </label>
-              </div>
-
-              <form onSubmit={handleAddEmail} style={{ display: 'flex', gap: 8, marginTop: 24 }}>
-                <select className="pixel-input" value={emailListType} onChange={e => setEmailListType(e.target.value as any)} style={{ width: 120 }}>
-                  <option value="whitelist">Whitelist</option>
-                  <option value="banlist">Banlist</option>
-                </select>
-                <input className="pixel-input" type="email" placeholder="player@email.com" required value={newEmail} onChange={e => setNewEmail(e.target.value)} style={{ flex: 1 }} />
-                <button type="submit" className="pixel-btn pixel-btn-green" style={{ padding: '8px 12px' }}>Add</button>
-              </form>
-            </div>
-
-            <div style={{ borderLeft: '4px solid var(--c-border)', paddingLeft: 24 }}>
-              <h4 className="pixel-subtitle" style={{ fontSize: 14 }}>Whitelisted Emails</h4>
-              {server.manifest.security?.whitelistedEmails?.length === 0 && <div style={{ fontSize: 12, color: 'var(--c-text-muted)' }}>No emails whitelisted.</div>}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 16 }}>
-                {server.manifest.security?.whitelistedEmails?.map(email => (
-                  <div key={email} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 8px', background: 'var(--c-bg)' }}>
-                    <span style={{ fontSize: 12 }}>{email}</span>
-                    <button onClick={() => handleRemoveEmail(email, 'whitelist')} style={{ background: 'none', border: 'none', color: 'var(--c-red)', cursor: 'pointer', fontWeight: 'bold' }}>X</button>
-                  </div>
-                ))}
-              </div>
-
-              <h4 className="pixel-subtitle" style={{ fontSize: 14, color: 'var(--c-red)' }}>Banned Emails</h4>
-              {server.manifest.security?.bannedEmails?.length === 0 && <div style={{ fontSize: 12, color: 'var(--c-text-muted)' }}>No emails banned.</div>}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                {server.manifest.security?.bannedEmails?.map(email => (
-                  <div key={email} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 8px', background: '#fef2f2' }}>
-                    <span style={{ fontSize: 12 }}>{email}</span>
-                    <button onClick={() => handleRemoveEmail(email, 'banlist')} style={{ background: 'none', border: 'none', color: 'var(--c-red)', cursor: 'pointer', fontWeight: 'bold' }}>X</button>
-                  </div>
-                ))}
+    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, overflow: 'hidden' }}>
+      <div style={{ marginBottom: 24 }}>
+        <Link href="/admin" className="pixel-btn pixel-btn-white" style={{ display: 'inline-block', marginBottom: 16 }}>
+          ← Back to Servers
+        </Link>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
+          <div style={{ flex: '1 1 min-content' }}>
+            <h2 className="pixel-title" style={{ fontSize: 32, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 12 }}>
+              {server.manifest.name}
+            </h2>
+            <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+              <span className={`pixel-badge ${badgeClass}`} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {isProvisioning && (
+                  <span style={{
+                    width: 8, height: 8, borderRadius: '50%',
+                    background: 'var(--c-blue)',
+                    boxShadow: '0 0 8px var(--c-blue)',
+                    animation: 'pulse 1s ease-in-out infinite alternate',
+                    flexShrink: 0,
+                    display: 'inline-block'
+                  }} />
+                )}
+                {displayLabel.toUpperCase()}
+              </span>
+              <div style={{ fontFamily: 'var(--font-mono)', fontSize: 14, color: 'var(--c-text-muted)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', wordBreak: 'break-all' }}>
+                {server.manifest.domain || server.manifest.ip || 'Waiting for IP...'}
+                <button onClick={handleCopyIP} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-blue)', flexShrink: 0 }} title="Copy IP">
+                  <Copy size={14} />
+                </button>
               </div>
             </div>
           </div>
+
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {['stopped', 'terminated', 'error', 'failed', 'provision_failed'].includes(displayStatus) && (
+              <button 
+                className="pixel-btn pixel-btn-green"
+                onClick={() => serverAction('start')}
+                disabled={actionLoading}
+              >
+                <Play size={16} /> Start
+              </button>
+            )}
+            {isProvisioning && (
+              <>
+                <button className="pixel-btn pixel-btn-green" disabled>
+                  Starting...
+                </button>
+                <button 
+                  className="pixel-btn pixel-btn-red" 
+                  onClick={() => {
+                    if (confirm("Force stopping now will terminate the server before it finishes loading. Are you sure?")) {
+                      serverAction('force-stop');
+                    }
+                  }}
+                  disabled={actionLoading}
+                >
+                  <Square size={16} /> Force Stop
+                </button>
+              </>
+            )}
+            {['stopping', 'saving_world', 'creating_backup', 'uploading_backup', 'backup_uploaded'].includes(displayStatus) && (
+              <button className="pixel-btn pixel-btn-white" disabled>
+                Stopping...
+              </button>
+            )}
+            {isOnline && (
+              <>
+                <button 
+                  className="pixel-btn pixel-btn-blue" 
+                  onClick={() => serverAction('restart')}
+                  disabled={actionLoading}
+                >
+                  <RotateCcw size={16} /> Restart
+                </button>
+                <button 
+                  className="pixel-btn pixel-btn-white" 
+                  onClick={() => serverAction('stop')}
+                  disabled={actionLoading}
+                >
+                  <Square size={16} /> Stop
+                </button>
+              </>
+            )}
+          </div>
         </div>
-      )}
-    </>
+      </div>
+
+      {/* TABS + CONTENT wrapper – content width matches the tabs row */}
+      <div style={{ width: 'fit-content', maxWidth: '100%', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+        {/* TABS */}
+        <div className="tabs-scroll-container" style={{ marginBottom: 24, borderBottom: '4px solid var(--c-border)', width: 'max-content', maxWidth: '100%' }}>
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'nowrap' }}>
+            {[
+              { id: 'overview', label: 'Overview' },
+              { id: 'console', label: 'Console' },
+              { id: 'files', label: 'File Manager' },
+              { id: 'mods', label: 'Mods/Plugins' },
+              { id: 'players', label: 'Players' },
+              { id: 'backups', label: 'Backups' },
+              { id: 'settings', label: 'Settings' }
+            ].map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => {
+                  setActiveTab(tab.id as any);
+                  window.history.pushState(null, '', `#${tab.id}`);
+                }}
+                className={`pixel-btn ${activeTab === tab.id ? 'pixel-btn-blue' : 'pixel-btn-white'}`}
+                style={{ 
+                  borderBottom: 'none',
+                  padding: '10px 14px',
+                  fontSize: 10,
+                  transform: activeTab === tab.id ? 'translateY(4px)' : 'none',
+                  zIndex: activeTab === tab.id ? 10 : 1,
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                }}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* TAB CONTENT */}
+        <div style={{ width: 0, minWidth: '100%', flex: 1, minHeight: 0, overflow: 'hidden', display: activeTab === 'console' ? 'flex' : 'block', flexDirection: 'column' }}>
+          {activeTab === 'overview' && <ServerOverview server={server} currentMetrics={displayMetrics} />}
+          {activeTab === 'console' && <ServerConsole serverId={server.manifest.id} apiUrl={process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000'} serverStatus={displayStatus} />}
+          {activeTab === 'files' && <ServerFileManager server={server} />}
+          {activeTab === 'mods' && <ServerMods server={server} setServer={setServer} />}
+          {activeTab === 'players' && <ServerPlayers server={server} updateSecurity={updateSecurity} />}
+          {activeTab === 'backups' && <ServerBackups server={server} />}
+          {activeTab === 'settings' && <ServerSettings server={server} />}
+        </div>
+      </div>
+    </div>
   );
 }

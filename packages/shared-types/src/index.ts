@@ -50,10 +50,20 @@ export interface AuthTokens {
 
 // ------ Server ------
 
-export type ServerStatus = 'provisioning_ec2' | 'starting_docker' | 'running' | 'stopping' | 'stopped' | 'error';
+export type ServerStatus = 'provisioning_ec2' | 'starting_docker' | 'running' | 'stopping' | 'backing_up' | 'restoring_backup' | 'stopped' | 'error';
 export type ServerTier = 'mini' | 'small' | 'medium' | 'large' | 'extreme' | 'ultra' | 'titan' | 'enterprise';
 
-export type ServerRuntime = 'vanilla' | 'arclight' | 'arclight-optimized';
+export type ServerRuntime = 'vanilla' | 'paper' | 'arclight' | 'arclight-optimized' | 'forge' | 'neoforge';
+
+export interface ServerModule {
+  name: string;
+  type?: 'unresolved' | 'modrinth' | 'curseforge' | 'spiget' | 'direct';
+  projectId?: string;
+  versionId?: string;
+  filename?: string;
+  url: string;
+  isPlugin?: boolean;
+}
 
 export interface ServerManifest {
   id: string;
@@ -64,14 +74,22 @@ export interface ServerManifest {
   neoforge: string;
   tier: ServerTier;
   ram: string;
-  customMods: boolean;
   security: {
     enabled: boolean;
     whitelistEnabled: boolean;
     whitelistedEmails: string[];
     bannedEmails: string[];
+    onlineMode?: boolean;
+    enforceSecureProfile?: boolean;
+    jwtAuth?: boolean;
+    launcherRequired?: boolean;
+    whitelistSync?: boolean;
+    sessionValidation?: boolean;
   };
-  domain: string;
+  java: string;
+  modules: ServerModule[];
+  domain: string | null;
+  ip?: string;
   port: number;
   createdAt: string;
 }
@@ -80,9 +98,14 @@ export interface ServerInstance {
   _id: string;
   manifest: ServerManifest;
   status: ServerStatus;
+  statusMessage?: string;
   ec2InstanceId?: string | null;
-  ec2PublicIp?: string | null;
   packId?: string | null;
+  /** @deprecated Use `backup` instead. Kept for migration compatibility. */
+  backupId?: string | null;
+  backup?: ServerBackup | null;
+  manifestLock?: ServerManifestLock | null;
+  backupHistory?: ServerBackup[];
   ownerId: string;
   createdAt: string;
   updatedAt: string;
@@ -96,15 +119,119 @@ export interface TierSpec {
 }
 
 export const TIER_SPECS: Record<ServerTier, TierSpec> = {
-  mini:       { instanceType: 't3.small',   ram: '2GB',   vcpu: 2,  pricePerHour: 0.02 },
-  small:      { instanceType: 't3.medium',  ram: '4GB',   vcpu: 2,  pricePerHour: 0.04 },
-  medium:     { instanceType: 't3.large',   ram: '8GB',   vcpu: 2,  pricePerHour: 0.08 },
-  large:      { instanceType: 't3.xlarge',  ram: '16GB',  vcpu: 4,  pricePerHour: 0.17 },
-  extreme:    { instanceType: 't3.2xlarge', ram: '32GB',  vcpu: 8,  pricePerHour: 0.33 },
-  ultra:      { instanceType: 'c5.2xlarge', ram: '16GB',  vcpu: 8,  pricePerHour: 0.34 },
-  titan:      { instanceType: 'c5.4xlarge', ram: '32GB',  vcpu: 16, pricePerHour: 0.68 },
-  enterprise: { instanceType: 'c5.9xlarge', ram: '72GB',  vcpu: 36, pricePerHour: 1.53 },
+  mini:       { instanceType: 't3.large',     ram: '2GB',   vcpu: 2,  pricePerHour: 0.02 },
+  small:      { instanceType: 'c7a.xlarge',   ram: '4GB',   vcpu: 4,  pricePerHour: 0.04 },
+  medium:     { instanceType: 'c7a.2xlarge',  ram: '8GB',   vcpu: 8,  pricePerHour: 0.08 },
+  large:      { instanceType: 'c7a.4xlarge',  ram: '16GB',  vcpu: 16, pricePerHour: 0.17 },
+  extreme:    { instanceType: 'c7a.8xlarge',  ram: '32GB',  vcpu: 32, pricePerHour: 0.33 },
+  ultra:      { instanceType: 'c7i.8xlarge',  ram: '16GB',  vcpu: 32, pricePerHour: 0.34 },
+  titan:      { instanceType: 'c7i.12xlarge', ram: '32GB',  vcpu: 48, pricePerHour: 0.68 },
+  enterprise: { instanceType: 'c7i.16xlarge', ram: '72GB',  vcpu: 64, pricePerHour: 1.53 },
 };
+
+// ------ Dynamic Ecosystem Types ------
+
+export interface VersionManifest {
+  _id: string;
+  minecraft: string;
+  java: string;
+  server: {
+    type: ServerRuntime;
+    version: string;
+  };
+  loader?: {
+    type: string;
+    version: string;
+  };
+  compatibleModules: string[];
+}
+
+export interface ModuleManifest {
+  _id: string;
+  id: string;
+  name: string;
+  description: string;
+  category: 'gameplay' | 'utility' | 'optimization' | 'security';
+  jars: { url: string; filename: string }[];
+}
+
+export interface PixxoAsset {
+  _id: string;
+  assetId: string; // from Pixxo SDK
+  url: string;
+  type: 'mod' | 'plugin' | 'resourcepack' | 'shader' | 'image';
+  filename: string;
+  createdAt: string;
+}
+
+// ------ Ephemeral Backup ------
+
+export interface ServerBackup {
+  id: string;
+  pixxoFileId: string;
+  url: string;
+  size: number;
+  compression: 'zstd' | 'gzip';
+  createdAt: string;
+}
+
+export interface ServerManifestLock {
+  id: string;
+  pixxoFileId: string;
+  url: string;
+  createdAt: string;
+}
+
+export interface ManifestLockContent {
+  serverType: string;
+  mcVersion: string;
+  loaderVersion: string;
+  javaVersion: string;
+  modules: {
+    name: string;
+    url: string;
+    hash: string;
+    type: 'mod' | 'plugin';
+    filename: string;
+  }[];
+  resourcePacks: {
+    name: string;
+    url: string;
+    hash: string;
+  }[];
+  generatedAt: string;
+}
+
+/** Mutable paths to include in backup — only player/generated data */
+export const BACKUP_INCLUDE_PATTERNS = [
+  'world*',
+  'plugins/*/data',
+  'plugins/*/playerdata',
+  'plugins/*/*.db',
+  'plugins/*/*.yml',
+  'plugins/*/*.json',
+  'config',
+  'server.properties',
+  'ops.json',
+  'whitelist.json',
+  'banned-players.json',
+  'banned-ips.json',
+  'usercache.json',
+] as const;
+
+/** Immutable paths to NEVER backup — reproducible from manifest */
+export const BACKUP_EXCLUDE_PATTERNS = [
+  'plugins/*.jar',
+  'mods',
+  'libraries',
+  'cache',
+  'logs',
+  'crash-reports',
+  'versions',
+  '.fabric',
+  '*.jar',
+  'tmp',
+] as const;
 
 // ------ Pack ------
 
@@ -119,7 +246,13 @@ export interface ClientPackManifest {
   java: string;
   ramRecommendedGb: number;
   server: { ip: string; port: number; };
-  hashes: Record<string, string>;
+  assets: {
+    id: string;
+    type: 'mod' | 'plugin' | 'resourcepack' | 'shader' | 'config';
+    filename: string;
+    url: string;
+    hash: string;
+  }[];
   bannerUrl?: string | null;
   iconUrl?: string | null;
   changelog?: string | null;

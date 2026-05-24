@@ -11,7 +11,7 @@ interface StoredUser {
 
 interface ServerInstance {
   _id: string; status: string;
-  manifest: { name: string; description?: string; tier: string; domain: string; };
+  manifest: { name: string; description?: string; tier: string; domain: string | null; ip?: string; };
 }
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
@@ -35,9 +35,10 @@ export default function DashboardPage() {
       .finally(() => setLoading(false));
   }, [router]);
 
-  function copyIP(domain: string) {
-    void navigator.clipboard.writeText(domain);
-    setCopied(domain);
+  function copyIP(host: string) {
+    if (!host) return;
+    void navigator.clipboard.writeText(host);
+    setCopied(host);
     setTimeout(() => setCopied(null), 2000);
   }
 
@@ -96,16 +97,16 @@ export default function DashboardPage() {
                 </div>
 
                 <div style={{ background: '#f1f5f9', border: '2px solid var(--c-border)', padding: '12px', fontFamily: 'var(--font-mono)', fontSize: 12, marginBottom: 16, textAlign: 'center' }}>
-                  {s.manifest.domain}
+                  {s.manifest.domain || s.manifest.ip || 'Waiting for IP...'}
                 </div>
 
                 <button
-                  onClick={() => copyIP(s.manifest.domain)}
+                  onClick={() => copyIP(s.manifest.domain || s.manifest.ip || '')}
                   className="pixel-btn pixel-btn-green"
                   style={{ width: '100%', opacity: s.status === 'running' ? 1 : 0.5 }}
                   disabled={s.status !== 'running'}
                 >
-                  {copied === s.manifest.domain ? 'Copied!' : 'Copy IP'}
+                  {copied === (s.manifest.domain || s.manifest.ip) ? 'Copied!' : 'Copy IP'}
                 </button>
               </div>
             ))}

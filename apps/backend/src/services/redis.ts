@@ -1,4 +1,5 @@
 import Redis from 'ioredis';
+import type { ServerStatus } from '@sherycraft/shared-types';
 
 // ============================================================
 // Redis / Valkey Service (Aiven TLS)
@@ -53,16 +54,14 @@ export const RedisKeys = {
   refreshToken: (sessionId: string) => `refresh:${sessionId}`,
 };
 
-// ------ Server State ------
-
-export type ServerState = 'creating' | 'running' | 'stopped' | 'starting' | 'stopping' | 'error';
-
-export async function setServerState(serverId: string, state: ServerState): Promise<void> {
+export async function setServerState(serverId: string, state: ServerStatus): Promise<void> {
   await getRedis().set(RedisKeys.serverState(serverId), state, 'EX', 86400);
 }
 
-export async function getServerState(serverId: string): Promise<ServerState | null> {
-  return getRedis().get(RedisKeys.serverState(serverId)) as Promise<ServerState | null>;
+export async function getServerState(serverId: string): Promise<ServerStatus | null> {
+  const redis = getRedis();
+  const state = await redis.get(RedisKeys.serverState(serverId));
+  return state as ServerStatus | null;
 }
 
 // ------ Telemetry ------
