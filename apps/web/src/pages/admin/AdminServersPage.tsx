@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api } from './lib/api';
+import { api } from '../../lib/api';
 import type { ServerInstance } from '@sherycraft/shared-types';
-import CreateServerModal from './_components/CreateServerModal';
+import CreateServerModal from '../../components/admin/CreateServerModal';
 
 export default function ServersPage() {
   const [servers, setServers] = useState<ServerInstance[]>([]);
@@ -107,20 +107,11 @@ export default function ServersPage() {
                 <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{s.manifest.ram}</td>
                 <td>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    {['stopped', 'error'].includes(s.status) && (
-                      <button className="pixel-btn pixel-btn-green" style={{ padding: '6px 12px', fontSize: 10 }}
-                        onClick={() => void serverAction(s.manifest.id, 'start')}
-                        disabled={actionLoading === `${s.manifest.id}-start`}>
-                        ▶ Start
-                      </button>
-                    )}
-                    {(s.status === 'running') && (
-                      <button className="pixel-btn pixel-btn-white" style={{ padding: '6px 12px', fontSize: 10 }}
-                        onClick={() => void serverAction(s.manifest.id, 'stop')}
-                        disabled={actionLoading === `${s.manifest.id}-stop`}>
-                        ⏹ Stop
-                      </button>
-                    )}
+                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+                      <button className="pixel-btn pixel-btn-green" style={{ flex: 1, padding: '4px 8px', fontSize: 10 }} onClick={(e: any) => { e.preventDefault(); void serverAction(s.manifest.id, 'start'); }}>Start</button>
+                      <button className="pixel-btn pixel-btn-red" style={{ flex: 1, padding: '4px 8px', fontSize: 10 }} onClick={(e: any) => { e.preventDefault(); void serverAction(s.manifest.id, 'stop'); }}>Stop</button>
+                      <button className="pixel-btn pixel-btn-white" style={{ flex: 1, padding: '4px 8px', fontSize: 10 }} onClick={(e: any) => { e.preventDefault(); void serverAction(s.manifest.id, 'restart'); }}>Restart</button>
+                    </div>
                     <Link to={`/admin/servers/${s.manifest.id}`} className="pixel-btn pixel-btn-blue" style={{ padding: '6px 12px', fontSize: 10 }}>
                       📊 Metrics
                     </Link>

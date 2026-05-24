@@ -1,5 +1,5 @@
-import Navbar from './_components/Navbar';
-import HeroButtons from './_components/HeroButtons';
+import Navbar from '../../components/common/Navbar';
+import HeroButtons from '../../components/common/HeroButtons';
 
 export default function HomePage() {
 
@@ -8,7 +8,7 @@ export default function HomePage() {
       {/* Pixel Clouds Background */}
       <div className="cloud" style={{ top: '10%', left: '5%', width: 120, height: 40 }} />
       <div className="cloud" style={{ top: '15%', left: '8%', width: 80, height: 30, marginTop: -20, marginLeft: 20 }} />
-      
+
       <div className="cloud" style={{ top: '25%', right: '10%', width: 150, height: 50 }} />
       <div className="cloud" style={{ top: '30%', right: '15%', width: 100, height: 40, marginTop: -20, marginLeft: 20 }} />
 

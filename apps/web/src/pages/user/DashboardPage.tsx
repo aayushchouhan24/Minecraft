@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import Navbar from './_components/Navbar';
+import Navbar from '../../components/common/Navbar';
 
 interface StoredUser {
   _id: string; username: string; email: string;

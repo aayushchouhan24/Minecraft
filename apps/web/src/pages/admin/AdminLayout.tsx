@@ -1,5 +1,6 @@
 import { Outlet } from 'react-router-dom';
-import AdminShell from './_shell';
+import '../../styles/admin.css';
+import AdminShell from '../../components/common/AdminShell';
 
 export default function AdminLayout() {
   return (

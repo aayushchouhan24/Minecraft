@@ -1,13 +1,17 @@
 import { useEffect, useState, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { io, Socket } from 'socket.io-client';
-import { api } from './lib/api';
-import type { ServerInstance, TelemetryMetrics } from '@sherycraft/shared-types';
+import { api } from '../../lib/api';
+import type { ServerInstance } from '@sherycraft/shared-types';
 import { Play, Square, RotateCcw, Copy } from 'lucide-react';
-import ServerConsole from './ServerConsole';
-import ServerMetricsChart from './ServerMetricsChart';
-import ServerOverview from './server_components/ServerOverview';
-import ServerBackups from './server_components/ServerBackups';
+import ServerConsole from '../../components/admin/ServerConsole';
+import ServerMetricsChart from '../../components/admin/ServerMetricsChart';
+import ServerOverview from '../../components/admin/ServerOverview';
+import ServerBackups from '../../components/admin/ServerBackups';
+import ServerFileManager from '../../components/admin/ServerFileManager';
+import ServerMods from '../../components/admin/ServerMods';
+import ServerPlayers from '../../components/admin/ServerPlayers';
+import ServerSettings from '../../components/admin/ServerSettings';
 
 // Maps internal status codes to clean user-facing labels
 const STATUS_LABELS: Record<string, string> = {
@@ -61,11 +65,11 @@ export default function ServerMetricsPage() {
   const [liveStatus, setLiveStatus] = useState<string | null>(null);
   const [liveStatusMessage, setLiveStatusMessage] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'console' | 'backups'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'console' | 'file-manager' | 'mods' | 'players' | 'backups' | 'settings'>('overview');
 
   useEffect(() => {
     const hash = window.location.hash.replace('#', '');
-    if (['overview', 'console', 'backups'].includes(hash)) {
+    if (['overview', 'console', 'file-manager', 'mods', 'players', 'backups', 'settings'].includes(hash)) {
       setActiveTab(hash as any);
     }
   }, []);
@@ -290,33 +294,52 @@ export default function ServerMetricsPage() {
         </div>
       </div>
 
-      {/* TABS + CONTENT wrapper – content width matches the tabs row */}
-      <div style={{ width: 'fit-content', maxWidth: '100%', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+      {/* TABS + CONTENT wrapper */}
+      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
         {/* TABS */}
-        <div className="tabs-scroll-container" style={{ marginBottom: 24, borderBottom: '4px solid var(--c-border)', width: 'max-content', maxWidth: '100%' }}>
+        <div className="tabs-scroll-container" style={{ marginBottom: 24, borderBottom: '4px solid var(--c-border)', width: '100%' }}>
           <div style={{ display: 'flex', gap: 4, flexWrap: 'nowrap' }}>
             {[
-              { id: 'overview', label: 'Overview' },
-              { id: 'console', label: 'Console' },
-              { id: 'backups', label: 'Backups' }
+              { id: 'overview', label: 'Overview', icon: 'https://minecraft.wiki/images/Grass_Block_JE4.png' },
+              { id: 'console', label: 'Console', icon: 'https://minecraft.wiki/images/Impulse_Command_Block.gif?fb024' },
+              { id: 'file-manager', label: 'File Manager', icon: 'https://minecraft.wiki/images/Lectern_with_Book_%28S%29.png?0e413' },
+              { id: 'mods', label: 'Mods/Plugins', icon: 'https://minecraft.wiki/images/Enchanting_Table.gif?904a7' },
+              { id: 'players', label: 'Players', icon: 'https://minecraft.wiki/images/Jack_o%27Lantern_%28S%29_BE2.png?e1981' },
+              { id: 'backups', label: 'Backups', icon: 'https://minecraft.wiki/images/Ender_Chest_JE2_BE2.gif?90e80' },
+              { id: 'settings', label: 'Settings', icon: 'https://minecraft.wiki/images/Invicon_Gear.gif?87d57' }
             ].map(tab => (
               <button
                 key={tab.id}
                 onClick={() => {
                   setActiveTab(tab.id as any);
-                  window.history.pushState(null, '', `#${tab.id}`);
+                  window.history.replaceState(null, '', `#${tab.id}`);
                 }}
                 className={`pixel-btn ${activeTab === tab.id ? 'pixel-btn-blue' : 'pixel-btn-white'}`}
                 style={{ 
-                  borderBottom: 'none',
-                  padding: '10px 14px',
-                  fontSize: 10,
+                  padding: '8px 16px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  opacity: activeTab === tab.id ? 1 : 0.8,
+                  fontSize: 11,
                   transform: activeTab === tab.id ? 'translateY(4px)' : 'none',
                   zIndex: activeTab === tab.id ? 10 : 1,
                   whiteSpace: 'nowrap',
                   flexShrink: 0,
                 }}
               >
+                {tab.icon && (
+                  <img 
+                    src={tab.icon} 
+                    alt="" 
+                    style={{ 
+                      width: 16, 
+                      height: 16, 
+                      objectFit: 'contain',
+                      imageRendering: 'pixelated'
+                    }} 
+                  />
+                )}
                 {tab.label}
               </button>
             ))}
@@ -327,7 +350,11 @@ export default function ServerMetricsPage() {
         <div style={{ width: 0, minWidth: '100%', flex: 1, minHeight: 0, overflow: 'hidden', display: activeTab === 'console' ? 'flex' : 'block', flexDirection: 'column' }}>
           {activeTab === 'overview' && <ServerOverview server={server} currentMetrics={displayMetrics} />}
           {activeTab === 'console' && <ServerConsole serverId={server.manifest.id} apiUrl={import.meta.env.VITE_API_URL || 'http://localhost:4000'} serverStatus={displayStatus} />}
+          {activeTab === 'file-manager' && <ServerFileManager server={server} />}
+          {activeTab === 'mods' && <ServerMods server={server} />}
+          {activeTab === 'players' && <ServerPlayers server={server} currentMetrics={displayMetrics} />}
           {activeTab === 'backups' && <ServerBackups server={server} />}
+          {activeTab === 'settings' && <ServerSettings server={server} />}
         </div>
       </div>
     </div>

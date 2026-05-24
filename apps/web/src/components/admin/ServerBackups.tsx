@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import type { ServerInstance } from '@sherycraft/shared-types';
-import { api } from '../lib/api';
+import { api } from '../../lib/api';
 
 export default function ServerBackups({
   server,
@@ -40,7 +40,10 @@ export default function ServerBackups({
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
       <div className="pixel-panel">
-        <h3 className="pixel-subtitle" style={{ fontSize: 16, marginBottom: 16 }}>💾 Backups &amp; Snapshots</h3>
+        <h3 className="pixel-subtitle" style={{ fontSize: 16, marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <img src="https://minecraft.wiki/images/Ender_Chest_JE2_BE2.gif?90e80" alt="" style={{ width: 20, height: 20, objectFit: 'contain', imageRendering: 'pixelated' }} />
+          Backups &amp; Snapshots
+        </h3>
 
         {server.backupId ? (
           <div style={{ padding: 16, border: '4px solid var(--c-green)', background: '#f0fdf4', marginBottom: 16, boxShadow: 'inset -4px -4px 0 rgba(94,167,54,0.15)' }}>

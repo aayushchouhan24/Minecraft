@@ -1,10 +1,10 @@
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 
 // We will import these pages as we migrate them
-import HomePage from './pages/HomePage';
-import LoginPage from './pages/LoginPage';
-import DashboardPage from './pages/DashboardPage';
-import AuthCallbackPage from './pages/AuthCallbackPage';
+import HomePage from './pages/public/HomePage';
+import LoginPage from './pages/public/LoginPage';
+import DashboardPage from './pages/user/DashboardPage';
+import AuthCallbackPage from './pages/auth/AuthCallbackPage';
 
 import AdminLayout from './pages/admin/AdminLayout';
 import AdminServersPage from './pages/admin/AdminServersPage';

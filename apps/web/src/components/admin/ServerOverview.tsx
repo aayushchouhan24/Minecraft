@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import type { ServerInstance, TelemetryMetrics } from '@sherycraft/shared-types';
-import { api } from '../lib/api';
+import { api } from '../../lib/api';
 
 export default function ServerOverview({
   server,

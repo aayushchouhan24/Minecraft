@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { api } from '../lib/api';
+import { api } from '../../lib/api';
 import { TIER_SPECS } from '@sherycraft/shared-types';
 import type { ServerTier, ServerRuntime } from '@sherycraft/shared-types';
 
