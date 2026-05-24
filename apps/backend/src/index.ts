@@ -18,12 +18,9 @@ import { connectRedis } from './services/redis.js';
 import { initSocketIO } from './services/socket.js';
 
 import authRouter from './routes/auth.js';
-import packsRouter from './routes/packs.js';
 import serversRouter from './routes/servers.js';
 import telemetryRouter from './routes/telemetry.js';
-import playersRouter from './routes/players.js';
 import agentRouter from './routes/agent.js';
-import searchRouter from './routes/search.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 // ============================================================
@@ -105,12 +102,9 @@ app.get('/health', (_req, res) => {
 
 // -- API Routes --
 app.use('/api/auth', authRouter);
-app.use('/api/packs', packsRouter);
 app.use('/api/servers', serversRouter);
 app.use('/api/telemetry', telemetryRouter);
-app.use('/api/players', playersRouter);
 app.use('/api/agent', agentRouter);
-app.use('/api/search', searchRouter);
 
 // -- 404 handler --
 app.use((_req, res) => {

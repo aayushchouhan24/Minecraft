@@ -1,0 +1,29 @@
+import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
+
+// We will import these pages as we migrate them
+import HomePage from './pages/HomePage';
+import LoginPage from './pages/LoginPage';
+import DashboardPage from './pages/DashboardPage';
+import AuthCallbackPage from './pages/AuthCallbackPage';
+
+import AdminLayout from './pages/admin/AdminLayout';
+import AdminServersPage from './pages/admin/AdminServersPage';
+import AdminServerDetailPage from './pages/admin/AdminServerDetailPage';
+export default function App() {
+  return (
+    <Router>
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/auth/callback" element={<AuthCallbackPage />} />
+        
+        <Route path="/admin" element={<AdminLayout />}>
+          <Route index element={<AdminServersPage />} />
+          <Route path="servers" element={<AdminServersPage />} />
+          <Route path="servers/:id" element={<AdminServerDetailPage />} />
+        </Route>
+      </Routes>
+    </Router>
+  );
+}
