@@ -78,7 +78,7 @@ export default function ServerMetricsPage() {
   const socketRef = useRef<Socket | null>(null);
 
   const handleCopyIP = () => {
-    const host = server?.manifest.domain || server?.manifest.ip;
+    const host = (server?.config as any)?.domain || server?.ip;
     if (host) {
       navigator.clipboard.writeText(host);
     }
@@ -90,7 +90,7 @@ export default function ServerMetricsPage() {
     if (!server) {return;}
     setActionLoading(true);
     try {
-      await api.post(`/api/servers/${server.manifest.id}/${action}`);
+      await api.post(`/api/servers/${server._id}/${action}`);
       if (action === 'start') {
         setLiveStatus('provisioning_ec2');
       } else if (action === 'stop') {
@@ -123,18 +123,8 @@ export default function ServerMetricsPage() {
         setLoading(false);
       }
     }
-    
-    async function fetchPack() {
-      try {
-        const res: any = await api.get(`/api/packs/${params.id}`);
-        if (res.data) {setPack(res.data);}
-      } catch (e) {
-        console.log('No pack found or error', e);
-      }
-    }
 
     void fetchServer();
-    void fetchPack();
   }, [params.id]);
 
   // Live status via Socket.IO — no more polling!
@@ -192,7 +182,7 @@ export default function ServerMetricsPage() {
   if (error || !server) {return <div style={{ padding: 40, color: 'var(--c-red)' }}>Error: {error || 'Server not found'}</div>;}
 
   const displayMetrics = currentMetrics || {
-    cpuPercent: 0, ramUsedGb: 0, ramTotalGb: server.manifest.ram ? parseFloat(server.manifest.ram) : 0, tps: 20.0, playerCount: 0,
+    cpuPercent: 0, ramUsedGb: 0, ramTotalGb: (server.config as any)?.ram ? parseFloat((server.config as any).ram) : 0, tps: 20.0, playerCount: 0,
     diskUsedGb: 0, diskTotalGb: 0,
     networkRxKbps: 0, networkTxKbps: 0,
     onlinePlayers: []
@@ -214,7 +204,7 @@ export default function ServerMetricsPage() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
           <div style={{ flex: '1 1 min-content' }}>
             <h2 className="pixel-title" style={{ fontSize: 32, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 12 }}>
-              {server.manifest.name}
+              {server.name}
             </h2>
             <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
               <span className={`pixel-badge ${badgeClass}`} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -231,7 +221,7 @@ export default function ServerMetricsPage() {
                 {displayLabel.toUpperCase()}
               </span>
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: 14, color: 'var(--c-text-muted)', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', wordBreak: 'break-all' }}>
-                {server.manifest.domain || server.manifest.ip || 'Waiting for IP...'}
+                {server.ip || 'Waiting for IP...'}
                 <button onClick={handleCopyIP} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-blue)', flexShrink: 0 }} title="Copy IP">
                   <Copy size={14} />
                 </button>
@@ -349,10 +339,13 @@ export default function ServerMetricsPage() {
         {/* TAB CONTENT */}
         <div style={{ width: 0, minWidth: '100%', flex: 1, minHeight: 0, overflow: 'hidden', display: activeTab === 'console' ? 'flex' : 'block', flexDirection: 'column' }}>
           {activeTab === 'overview' && <ServerOverview server={server} currentMetrics={displayMetrics} />}
-          {activeTab === 'console' && <ServerConsole serverId={server.manifest.id} apiUrl={import.meta.env.VITE_API_URL || 'http://localhost:4000'} serverStatus={displayStatus} />}
+          {activeTab === 'console' && <ServerConsole serverId={server._id} apiUrl={import.meta.env.VITE_API_URL || 'http://localhost:4000'} serverStatus={displayStatus} />}
           {activeTab === 'file-manager' && <ServerFileManager server={server} />}
-          {activeTab === 'mods' && <ServerMods server={server} />}
-          {activeTab === 'players' && <ServerPlayers server={server} currentMetrics={displayMetrics} />}
+          {activeTab === 'mods' && <ServerMods server={server} setServer={setServer} />}
+          {activeTab === 'players' && <ServerPlayers server={server} updateSecurity={async (patch) => {
+            await api.put(`/api/servers/${server._id}/security`, patch);
+            setServer((prev: any) => ({ ...prev, manifest: { ...prev.manifest, security: { ...prev.config.security, ...patch } } }));
+          }} />}
           {activeTab === 'backups' && <ServerBackups server={server} />}
           {activeTab === 'settings' && <ServerSettings server={server} />}
         </div>

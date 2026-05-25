@@ -11,7 +11,7 @@ export default function ServerOverview({
   server: ServerInstance;
   currentMetrics: TelemetryMetrics;
 }) {
-  const [claimSlug, setClaimSlug] = useState(server.manifest.name.toLowerCase().replace(/[^a-z0-9-]/g, ''));
+  const [claimSlug, setClaimSlug] = useState(server.name.toLowerCase().replace(/[^a-z0-9-]/g, ''));
   const [claiming, setClaiming] = useState(false);
   const [error, setError] = useState('');
 
@@ -20,7 +20,7 @@ export default function ServerOverview({
     setClaiming(true);
     setError('');
     try {
-      await api.post(`/api/servers/${server.manifest.id}/domain`, { domainSlug: claimSlug });
+      await api.post(`/api/servers/${server._id}/domain`, { domainSlug: claimSlug });
       // Reload the page to reflect the new domain
       window.location.reload();
     } catch (err: any) {
@@ -65,36 +65,21 @@ export default function ServerOverview({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div>
               <div style={{ fontSize: 10, color: 'var(--c-text-muted)', fontFamily: 'var(--font-pixel)', textTransform: 'uppercase', marginBottom: 4 }}>Engine</div>
-              <div style={{ fontWeight: 600, textTransform: 'capitalize' }}>{server.manifest.runtime || 'Vanilla'}</div>
+              <div style={{ fontWeight: 600, textTransform: 'capitalize' }}>{(server.config as any)?.loader || 'Vanilla'}</div>
             </div>
             <div>
               <div style={{ fontSize: 10, color: 'var(--c-text-muted)', fontFamily: 'var(--font-pixel)', textTransform: 'uppercase', marginBottom: 4 }}>MC Version</div>
-              <div style={{ fontWeight: 600 }}>{server.manifest.minecraftVersion}</div>
+              <div style={{ fontWeight: 600 }}>{(server.config as any)?.mincraftversion}</div>
             </div>
             <div>
               <div style={{ fontSize: 10, color: 'var(--c-text-muted)', fontFamily: 'var(--font-pixel)', textTransform: 'uppercase', marginBottom: 4 }}>Runtime</div>
-              <div style={{ fontWeight: 600 }}>Java {server.manifest.java || 21}</div>
+              <div style={{ fontWeight: 600 }}>Java {(server.config as any)?.java || 21}</div>
             </div>
           </div>
         </div>
-
-        <div className="pixel-panel">
-        <h3 className="pixel-subtitle" style={{ fontSize: 16, marginBottom: 16 }}>RAM Usage</h3>
-        <div style={{ width: '100%', height: 32, background: 'var(--c-border)', position: 'relative', border: '4px solid var(--c-border)' }}>
-          <div style={{ 
-            position: 'absolute', top: 0, left: 0, height: '100%', 
-            background: 'var(--c-green)', 
-            width: `${Math.min(100, (currentMetrics.ramUsedGb / (currentMetrics.ramTotalGb || 1)) * 100)}%`,
-            transition: 'width 0.5s ease-in-out'
-          }}></div>
-          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--c-white)', fontFamily: 'var(--font-pixel)', fontSize: 12, textShadow: '2px 2px 0px rgba(0,0,0,0.6)' }}>
-            {currentMetrics.ramUsedGb.toFixed(1)}GB / {currentMetrics.ramTotalGb || server.manifest.ram}GB
-          </div>
-        </div>
-      </div>
       </div>
 
-      {!server.manifest.domain && (
+      {!(server.config as any)?.domain && (
         <div className="pixel-panel" style={{ marginTop: 24, padding: 16 }}>
           <h3 className="pixel-subtitle" style={{ fontSize: 16, marginBottom: 16 }}>Claim Domain</h3>
           <p style={{ color: 'var(--c-text-muted)', fontSize: 12, marginBottom: 16 }}>

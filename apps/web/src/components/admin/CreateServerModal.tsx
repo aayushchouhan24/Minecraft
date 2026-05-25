@@ -1,5 +1,3 @@
-'use client';
-
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../lib/api';
@@ -25,7 +23,7 @@ export default function CreateServerModal({ onClose, onCreated }: Props) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    fetch('https://launchermeta.mojang.com/mc/game/version_manifest.json')
+    fetch('https://launchermeta.mojang.com/mc/game/version_config.json')
       .then(res => res.json())
       .then(data => {
         const releases = data.versions
@@ -73,7 +71,18 @@ export default function CreateServerModal({ onClose, onCreated }: Props) {
         securityMode
       };
       const res: any = await api.post('/api/servers', payload);
-      const newServerId = res.data?.data?.manifest?.id;
+      const serverData = res.data?.data;
+      const m = serverData?.manifest;
+
+      console.group(`✨ SERVER DEPLOYED — ${m?.name}`);
+      console.log('📦 Runtime & Resources:', { id: m?.id, runtime: m?.loader, mc: m?.mincraftversion, tier: m?.tier, ram: m?.ram });
+      console.log('🔧 JVM Flags:', m?.flags);
+      console.log('⚙️  Server Configs:', m?.configs);
+      console.log('🔌 Plugins:', m?.modules?.filter((x: any) => x.isPlugin));
+      console.log('🧩 Mods:', m?.modules?.filter((x: any) => !x.isPlugin));
+      console.groupEnd();
+
+      const newServerId = m?.id;
       onCreated(newServerId);
     } catch (err: any) {
       setError(err.response?.data?.message || err.message || 'Failed to create server');

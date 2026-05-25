@@ -1,6 +1,4 @@
-/* =========================================================
-    MINECRAFT SEARCH ENGINE
-========================================================= */
+// 
 
 export type Provider =
   | "modrinth"
@@ -88,9 +86,7 @@ export interface SearchResponse {
   }
 }
 
-/* =========================================================
-   MAIN SEARCH
-========================================================= */
+// 
 
 export async function searchMinecraftResources(
   filters: SearchFilters
@@ -153,9 +149,7 @@ export async function searchMinecraftResources(
   }
 }
 
-/* =========================================================
-   MODRINTH
-========================================================= */
+// 
 
 async function searchModrinth(
   filters: SearchFilters
@@ -227,9 +221,7 @@ async function searchModrinth(
   }
 }
 
-/* =========================================================
-   CURSEFORGE
-========================================================= */
+// 
 
 async function searchCurseForge(
   filters: SearchFilters
@@ -293,9 +285,7 @@ async function searchCurseForge(
   }
 }
 
-/* =========================================================
-   HANGAR
-========================================================= */
+// 
 
 async function searchHangar(
   filters: SearchFilters
@@ -386,9 +376,7 @@ async function searchHangar(
   }
 }
 
-/* =========================================================
-   SPIGOT
-========================================================= */
+// 
 
 async function searchSpigot(
   filters: SearchFilters
@@ -461,9 +449,7 @@ async function searchSpigot(
   }
 }
 
-/* =========================================================
-   FILTERS
-========================================================= */
+// 
 
 function applyFilters(
   resources: MinecraftResource[],
@@ -483,9 +469,7 @@ function applyFilters(
   })
 }
 
-/* =========================================================
-   SORTING
-========================================================= */
+// 
 
 function sortResources(
   resources: MinecraftResource[],
@@ -506,9 +490,7 @@ function sortResources(
   })
 }
 
-/* =========================================================
-   HELPERS
-========================================================= */
+// 
 
 function semanticScore(r: MinecraftResource) {
   let score = 0
@@ -597,9 +579,7 @@ function extractCurseForgeVersions(mod: any): string[] {
   return [...versions]
 }
 
-/* =========================================================
-   COMPATIBILITY HELPERS
-========================================================= */
+// 
 
 function isVersionCompatible(reqVersion: string, depVersion: string): boolean {
   const req = reqVersion.trim()

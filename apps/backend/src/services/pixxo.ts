@@ -1,58 +1,40 @@
-// @ts-expect-error
-import { Pixxo } from '@sarangkale66/pixxo-sdk-node';
+import Pixxo from 'pixxo';
+import fs from 'fs';
 
-// ============================================================
-// Pixxo Asset Management Service
-// ============================================================
-
-let pixxoClient: Pixxo | null = null;
+let pixxoInstance: Pixxo | null = null;
 
 export function getPixxo(): Pixxo {
-  if (pixxoClient) {
-    return pixxoClient;
+  if (!pixxoInstance) {
+    if (!process.env.PIXXO_EMAIL || !process.env.PIXXO_PASSWORD) {
+      console.warn('⚠️ PIXXO_EMAIL or PIXXO_PASSWORD not set. Pixxo uploads will fail.');
+    }
+    pixxoInstance = new Pixxo({
+      email: process.env.PIXXO_EMAIL || '',
+      password: process.env.PIXXO_PASSWORD || '',
+    });
   }
-
-  const email = process.env.PIXXO_EMAIL;
-  const password = process.env.PIXXO_PASSWORD;
-
-  // Verify Pixxo credentials are set
-  if (!email || !password) {
-    console.warn('⚠️ PIXXO_EMAIL or PIXXO_PASSWORD is not set. Pixxo SDK operations will fail.');
-  }
-
-  pixxoClient = new Pixxo({ email: email || '', password: password || '' });
-  return pixxoClient;
+  return pixxoInstance;
 }
 
-/**
- * Returns the CDN URL for a Pixxo asset.
- * Accepts either a structured backup URL or a legacy file ID string.
- */
-export function getAssetUrl(backupIdOrUrl: string): string {
-  // If it's already a full URL, return as-is
-  if (backupIdOrUrl.startsWith('http://') || backupIdOrUrl.startsWith('https://')) {
-    return backupIdOrUrl;
-  }
-  // Legacy: construct CDN URL from file ID
-  return `https://px.pixxo.io/test/sherycraft/backups/${backupIdOrUrl}`;
-}
-
-/**
- * Deletes an asset from Pixxo by its file ID.
- * Used during server deletion to clean up backup objects.
- */
-export async function deleteAsset(pixxoFileId: string): Promise<void> {
-  if (!pixxoFileId) {
-    return;
-  }
-
+export async function uploadToPixxo(filePath: string, fileName: string, folder: string) {
+  const pixxo = getPixxo();
+  
   try {
-    const pixxo = getPixxo();
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-    await (pixxo as unknown as { deleteFile: (id: string) => Promise<void> }).deleteFile(pixxoFileId);
-    console.log(`✅ Deleted Pixxo asset: ${pixxoFileId}`);
-  } catch (err) {
-    console.error(`❌ Failed to delete Pixxo asset ${pixxoFileId}:`, err);
+    const fileBuffer = fs.readFileSync(filePath);
+    const result = await pixxo.upload({
+      file: fileBuffer,
+      fileName,
+      folder,
+    });
+    
+    return result;
+  } catch (error) {
+    console.error('Pixxo upload failed:', error);
+    throw error;
+  } finally {
+    // Clean up local temp file after upload attempt
+    if (fs.existsSync(filePath)) {
+      fs.unlinkSync(filePath);
+    }
   }
 }
-

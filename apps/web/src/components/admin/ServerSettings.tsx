@@ -32,7 +32,7 @@ export default function ServerSettings({
         <label className="pixel-label">Startup Flags (JVM)</label>
         <textarea className="pixel-input" disabled rows={3} value="-Xms4G -Xmx4G -XX:+UseG1GC" />
         <div style={{ fontSize: 11, color: 'var(--c-text-muted)', marginTop: 4 }}>
-          Flags are automatically optimized based on Tier ({server.manifest.tier}) by the agent.
+          Flags are automatically optimized based on Tier ({server.config.tier}) by the agent.
         </div>
       </div>
 

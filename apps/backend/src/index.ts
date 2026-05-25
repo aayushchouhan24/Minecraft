@@ -14,15 +14,14 @@ import morgan from 'morgan';
 import { rateLimit } from 'express-rate-limit';
 
 import { connectMongo } from './db/mongoose.js';
-import { connectRedis } from './services/redis.js';
-import { initSocketIO } from './services/socket.js';
 
 import authRouter from './routes/auth.js';
 import serversRouter from './routes/servers.js';
-import telemetryRouter from './routes/telemetry.js';
-import agentRouter from './routes/agent.js';
 import searchRouter from './routes/search.js';
+import agentRouter from './routes/agent.js';
+import agentUploadsRouter from './routes/agent-uploads.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { startWatchdog } from './services/watchdog.js';
 
 // ============================================================
 // SheryCraft Backend — Express App
@@ -34,8 +33,7 @@ const app = express();
 app.set('trust proxy', 1);
 const httpServer = http.createServer(app);
 
-// -- Socket.IO --
-initSocketIO(httpServer);
+
 
 // -- Security headers --
 app.use(helmet());
@@ -104,9 +102,9 @@ app.get('/health', (_req, res) => {
 // -- API Routes --
 app.use('/api/auth', authRouter);
 app.use('/api/servers', serversRouter);
-app.use('/api/telemetry', telemetryRouter);
-app.use('/api/agent', agentRouter);
 app.use('/api/search', searchRouter);
+app.use('/api/agent', agentRouter);
+app.use('/api/agent/upload', agentUploadsRouter);
 
 // -- 404 handler --
 app.use((_req, res) => {
@@ -119,19 +117,12 @@ app.use(errorHandler);
 // -- Start --
 const PORT = parseInt(process.env.PORT ?? '4000', 10);
 
-async function bootstrap() {
+(async () => {
   try {
     console.log('🌌 SheryCraft Backend — Starting...');
     await connectMongo();
-    
-    // Migrate legacy status values in existing server documents to match standard ServerStatus
-    const { ServerModel } = await import('./db/models/Server.model.js');
-    await ServerModel.updateMany({ status: 'online' }, { status: 'running' });
-    await ServerModel.updateMany({ status: 'offline' }, { status: 'stopped' });
-    await ServerModel.updateMany({ status: 'terminated' }, { status: 'stopped' });
-    await ServerModel.updateMany({ status: 'failed' }, { status: 'error' });
-    
-    await connectRedis();
+    startWatchdog();
+
     httpServer.listen(PORT, () => {
       console.log(`✅ Server running on http://localhost:${PORT}`);
       console.log(`🎮 Environment: ${process.env.NODE_ENV ?? 'development'}`);
@@ -140,9 +131,6 @@ async function bootstrap() {
     console.error('❌ Failed to start server:', err);
     process.exit(1);
   }
-}
+})();
 
-bootstrap();
-
-// Touch to trigger tsx watch reload
 export { app, httpServer };

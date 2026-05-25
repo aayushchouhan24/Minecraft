@@ -9,7 +9,8 @@ interface StoredUser {
 
 interface ServerInstance {
   _id: string; status: string;
-  manifest: { name: string; description?: string; tier: string; domain: string | null; ip?: string; };
+  name: string; ip?: string;
+  config: { tier: string; };
 }
 
 const API = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
@@ -81,9 +82,9 @@ export default function DashboardPage() {
               <div key={s._id} className="pixel-panel" style={{ display: 'flex', flexDirection: 'column' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 }}>
                   <div>
-                    <h3 className="pixel-subtitle" style={{ fontSize: 16, marginBottom: 8 }}>{s.manifest.name}</h3>
+                    <h3 className="pixel-subtitle" style={{ fontSize: 16, marginBottom: 8 }}>{s.name || 'Unnamed Server'}</h3>
                     <div style={{ fontSize: 12, color: 'var(--c-text-muted)', fontWeight: 600, textTransform: 'capitalize' }}>
-                      {s.manifest.tier} Tier
+                      {s.config?.tier || 'mini'} Tier
                     </div>
                   </div>
                   {s.status === 'running' ? (
@@ -94,16 +95,16 @@ export default function DashboardPage() {
                 </div>
 
                 <div style={{ background: '#f1f5f9', border: '2px solid var(--c-border)', padding: '12px', fontFamily: 'var(--font-mono)', fontSize: 12, marginBottom: 16, textAlign: 'center' }}>
-                  {s.manifest.domain || s.manifest.ip || 'Waiting for IP...'}
+                  {s.ip || 'Waiting for IP...'}
                 </div>
 
                 <button
-                  onClick={() => copyIP(s.manifest.domain || s.manifest.ip || '')}
+                  onClick={() => copyIP(s.ip || '')}
                   className="pixel-btn pixel-btn-green"
                   style={{ width: '100%', opacity: s.status === 'running' ? 1 : 0.5 }}
                   disabled={s.status !== 'running'}
                 >
-                  {copied === (s.manifest.domain || s.manifest.ip) ? 'Copied!' : 'Copy IP'}
+                  {copied === s.ip ? 'Copied!' : 'Copy IP'}
                 </button>
               </div>
             ))}

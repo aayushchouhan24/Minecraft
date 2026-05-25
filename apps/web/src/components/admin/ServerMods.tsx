@@ -50,10 +50,10 @@ export default function ServerMods({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const rpFileInputRef = useRef<HTMLInputElement>(null);
 
-  const loader = ['paper', 'spigot'].includes(server.manifest.runtime) ? 'paper'
-    : ['arclight', 'neoforge'].includes(server.manifest.runtime) ? 'neoforge'
-      : ['forge'].includes(server.manifest.runtime) ? 'forge' : '';
-  const defaultVersion = server.manifest.minecraftVersion || '1.21.1';
+  const loader = ['paper', 'spigot'].includes(server.config.loader) ? 'paper'
+    : ['arclight', 'neoforge'].includes(server.config.loader) ? 'neoforge'
+      : ['forge'].includes(server.config.loader) ? 'forge' : '';
+  const defaultVersion = server.config.mincraftversion || '1.21.1';
 
   // Set default search version when modal opens
   React.useEffect(() => {
@@ -72,14 +72,14 @@ export default function ServerMods({
 
   const fetchPhysicalFiles = useCallback(async () => {
     try {
-      const res: any = await api.get(`/api/servers/${server.manifest.id}/physical-files`);
+      const res: any = await api.get(`/api/servers/${server.config.id}/physical-files`);
       if (res.data?.success && res.data.data) {
         setPhysicalFiles(res.data.data);
       }
     } catch (err) {
       console.error('Failed to fetch physical files:', err);
     }
-  }, [server.manifest.id]);
+  }, [server.config.id]);
 
   React.useEffect(() => {
     fetchPhysicalFiles();
@@ -91,7 +91,7 @@ export default function ServerMods({
     if (!confirm(`Delete untracked file "${filename}" from the server?`)) {return;}
     setDeletingPhysical(filename);
     try {
-      await api.delete(`/api/servers/${server.manifest.id}/physical-files?type=${type}&filename=${encodeURIComponent(filename)}`);
+      await api.delete(`/api/servers/${server.config.id}/physical-files?type=${type}&filename=${encodeURIComponent(filename)}`);
       // Optimistically update local state
       setPhysicalFiles(prev => ({
         ...prev,
@@ -106,8 +106,8 @@ export default function ServerMods({
     }
   }
 
-  const installedModules: any[] = server.manifest.modules || [];
-  const resourcePacks: ResourcePack[] = (server.manifest as any).resourcePacks || [];
+  const installedModules: any[] = server.config.modules || [];
+  const resourcePacks: ResourcePack[] = (server.config as any).resourcePacks || [];
 
   // Split installed modules
   const installedPlugins = installedModules.filter(m =>
@@ -160,8 +160,8 @@ export default function ServerMods({
         if (!prev) return prev;
         const newServer = JSON.parse(JSON.stringify(prev));
         if (isRp) {
-          if (!newServer.manifest.resourcePacks) newServer.manifest.resourcePacks = [];
-          newServer.manifest.resourcePacks.push({
+          if (!newserver.config.resourcePacks) newserver.config.resourcePacks = [];
+          newserver.config.resourcePacks.push({
             id: mod.id,
             name: mod.name,
             projectId: mod.id,
@@ -172,8 +172,8 @@ export default function ServerMods({
             hasIcon: !!mod.icon
           });
         } else {
-          if (!newServer.manifest.modules) newServer.manifest.modules = [];
-          newServer.manifest.modules.push({
+          if (!newserver.config.modules) newserver.config.modules = [];
+          newserver.config.modules.push({
             type: mod.type || mod.provider,
             projectId: mod.id,
             name: mod.name,
@@ -194,8 +194,8 @@ export default function ServerMods({
       setServer((prev: any) => {
         if (!prev) return prev;
         const newServer = JSON.parse(JSON.stringify(prev));
-        if (newServer.manifest.modules) {
-          newServer.manifest.modules = newServer.manifest.modules.filter((m: any) => m.projectId !== projectId && m.name !== projectId);
+        if (newserver.config.modules) {
+          newserver.config.modules = newserver.config.modules.filter((m: any) => m.projectId !== projectId && m.name !== projectId);
         }
         return newServer;
       });
@@ -216,8 +216,8 @@ export default function ServerMods({
         setServer((prev: any) => {
           if (!prev) return prev;
           const newServer = JSON.parse(JSON.stringify(prev));
-          if (!newServer.manifest.modules) newServer.manifest.modules = [];
-          newServer.manifest.modules.push({
+          if (!newserver.config.modules) newserver.config.modules = [];
+          newserver.config.modules.push({
             type: 'direct',
             projectId: `upload-${Date.now()}`,
             name: file.name,
@@ -242,8 +242,8 @@ export default function ServerMods({
       setServer((prev: any) => {
         if (!prev) return prev;
         const newServer = JSON.parse(JSON.stringify(prev));
-        if (!newServer.manifest.resourcePacks) newServer.manifest.resourcePacks = [];
-        newServer.manifest.resourcePacks.push({
+        if (!newserver.config.resourcePacks) newserver.config.resourcePacks = [];
+        newserver.config.resourcePacks.push({
           id: `rp-upload-${Date.now()}`,
           name: file.name,
           url: '',
@@ -267,8 +267,8 @@ export default function ServerMods({
       setServer((prev: any) => {
         if (!prev) return prev;
         const newServer = JSON.parse(JSON.stringify(prev));
-        if (!newServer.manifest.resourcePacks) newServer.manifest.resourcePacks = [];
-        newServer.manifest.resourcePacks.push({
+        if (!newserver.config.resourcePacks) newserver.config.resourcePacks = [];
+        newserver.config.resourcePacks.push({
           id: `custom-${Date.now()}`,
           name: urlName.trim() || 'Custom Pack',
           url: urlInput.trim(),
@@ -289,7 +289,7 @@ export default function ServerMods({
     // Optimistically update the UI state
     setServer((prev: any) => {
       if (!prev) {return prev;}
-      const updatedPacks = (prev.manifest.resourcePacks || []).map((rp: any) => {
+      const updatedPacks = (prev.config.resourcePacks || []).map((rp: any) => {
         if (rp.id === pack.id) {
           return { ...rp, required: !originalRequired };
         }
@@ -312,8 +312,8 @@ export default function ServerMods({
       setServer((prev: any) => {
         if (!prev) return prev;
         const newServer = JSON.parse(JSON.stringify(prev));
-        if (newServer.manifest.resourcePacks) {
-          newServer.manifest.resourcePacks = newServer.manifest.resourcePacks.filter((rp: any) => rp.id !== pack.id);
+        if (newserver.config.resourcePacks) {
+          newserver.config.resourcePacks = newserver.config.resourcePacks.filter((rp: any) => rp.id !== pack.id);
         }
         return newServer;
       });

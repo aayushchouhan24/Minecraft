@@ -78,7 +78,6 @@ export default function ServersPage() {
               <th>Status</th>
               <th>Tier</th>
               <th style={{ maxWidth: 180 }}>Domain</th>
-              <th>RAM</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -94,30 +93,24 @@ export default function ServersPage() {
             ) : servers.map(s => (
               <tr key={s._id}>
                 <td>
-                  <div style={{ fontWeight: 700 }}>{s.manifest.name}</div>
-                  <div style={{ fontSize: 11, color: 'var(--c-text-muted)', fontFamily: 'var(--font-mono)' }}>{s.manifest.id}</div>
+                  <div style={{ fontWeight: 700 }}>{s.name || 'Unnamed Server'}</div>
+                  <div style={{ fontSize: 11, color: 'var(--c-text-muted)', fontFamily: 'var(--font-mono)' }}>{s._id}</div>
                 </td>
                 <td>
                   <span className={`pixel-badge ${(s.status === 'running') ? 'green' : (s.status === 'error' || s.status === 'stopped') ? 'red' : 'blue'}`}>
                     {s.status.replace(/_/g, ' ')}
                   </span>
                 </td>
-                <td style={{ textTransform: 'capitalize', fontWeight: 600 }}>{s.manifest.tier}</td>
-                <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.manifest.domain || s.manifest.ip || 'Waiting...'}</td>
-                <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{s.manifest.ram}</td>
+                <td style={{ textTransform: 'capitalize', fontWeight: 600 }}>{(s.config as any)?.tier || 'mini'}</td>
+                <td style={{ fontFamily: 'var(--font-mono)', fontSize: 12, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.ip || 'Waiting...'}</td>
                 <td>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-                      <button className="pixel-btn pixel-btn-green" style={{ flex: 1, padding: '4px 8px', fontSize: 10 }} onClick={(e: any) => { e.preventDefault(); void serverAction(s.manifest.id, 'start'); }}>Start</button>
-                      <button className="pixel-btn pixel-btn-red" style={{ flex: 1, padding: '4px 8px', fontSize: 10 }} onClick={(e: any) => { e.preventDefault(); void serverAction(s.manifest.id, 'stop'); }}>Stop</button>
-                      <button className="pixel-btn pixel-btn-white" style={{ flex: 1, padding: '4px 8px', fontSize: 10 }} onClick={(e: any) => { e.preventDefault(); void serverAction(s.manifest.id, 'restart'); }}>Restart</button>
-                    </div>
-                    <Link to={`/admin/servers/${s.manifest.id}`} className="pixel-btn pixel-btn-blue" style={{ padding: '6px 12px', fontSize: 10 }}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <Link to={`/admin/servers/${s._id}`} className="pixel-btn pixel-btn-blue" style={{ padding: '6px 12px', fontSize: 10 }}>
                       📊 Metrics
                     </Link>
                     <button className="pixel-btn pixel-btn-red" style={{ padding: '6px 12px', fontSize: 10 }}
-                      onClick={() => void deleteServer(s.manifest.id)}
-                      disabled={actionLoading === `${s.manifest.id}-delete`}>
+                      onClick={() => void deleteServer(s._id)}
+                      disabled={actionLoading === `${s._id}-delete`}>
                       🗑 Del
                     </button>
                   </div>
