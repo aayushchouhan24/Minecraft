@@ -1,85 +1,36 @@
-import React, { useState } from 'react';
-import { Package, Settings, LogOut } from 'lucide-react';
+
 import { useLauncherStore } from './store/launcherStore';
 import LoginScreen from './screens/LoginScreen';
 import PacksScreen from './screens/PacksScreen';
-import SettingsScreen from './screens/SettingsScreen';
 import './index.css';
 
-type Tab = 'packs' | 'settings';
+export default function App() {
+  const { user } = useLauncherStore();
 
-function Titlebar() {
   return (
-    <div className="titlebar">
-      <div className="titlebar-title">SHERYCRAFT LAUNCHER</div>
-      <div className="titlebar-actions">
-        <button className="titlebar-btn titlebar-btn-close" title="Close" />
-        <button className="titlebar-btn titlebar-btn-min" title="Minimize" />
-        <button className="titlebar-btn titlebar-btn-max" title="Maximize" />
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', paddingBottom: user ? 40 : 0 }}>
+      <div className="titlebar">
+        <div style={{ display: 'flex', alignItems: 'center', paddingLeft: 16, gap: 8, fontWeight: 700, fontSize: '0.85rem' }}>
+          <span style={{ fontSize: '1.2rem', color: 'var(--c-blue)' }}>&#9686;</span>
+          SHERYCRAFT LAUNCHER
+        </div>
+        <div className="window-controls">
+          <button onClick={() => (window as any).electronAPI?.minimize()}>&#8211;</button>
+          <button className="close" onClick={() => (window as any).electronAPI?.close()}>&#10005;</button>
+        </div>
       </div>
-    </div>
-  );
-}
 
-function MainApp() {
-  const { user, logout } = useLauncherStore();
-  const [tab, setTab] = useState<Tab>('packs');
+      <div style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
+        {!user ? <LoginScreen /> : <PacksScreen />}
+      </div>
 
-  function handleLogout() {
-    logout();
-  }
-
-  return (
-    <div className="launcher-screen">
-      {/* Sidebar */}
-      <div className="launcher-sidebar">
-        <div className="sidebar-user">
-          <div style={{ fontSize: 20, marginBottom: 8 }}>👤</div>
-          <div className="sidebar-username">{user?.username}</div>
-          <div className="sidebar-role">
-            {user?.permissions.includes('admin') ? '⚡ Admin' : user?.permissions.includes('vip') ? '⭐ VIP' : '🎮 Player'}
+      {user && (
+        <div className="bottom-bar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ opacity: 0.8 }}>&#10003;</span> AUTHENTICATED
           </div>
         </div>
-
-        <button
-          className={`sidebar-nav-item ${tab === 'packs' ? 'active' : ''}`}
-          onClick={() => setTab('packs')}
-        >
-          <Package size={14} />
-          Packs
-        </button>
-        <button
-          className={`sidebar-nav-item ${tab === 'settings' ? 'active' : ''}`}
-          onClick={() => setTab('settings')}
-        >
-          <Settings size={14} />
-          Settings
-        </button>
-
-        <div className="sidebar-footer">
-          <button className="sidebar-nav-item" onClick={handleLogout} style={{ width: '100%' }}>
-            <LogOut size={14} />
-            Sign Out
-          </button>
-        </div>
-      </div>
-
-      {/* Main content */}
-      {tab === 'packs' && <PacksScreen />}
-      {tab === 'settings' && <SettingsScreen />}
-    </div>
-  );
-}
-
-export default function App() {
-  const { isLoggedIn } = useLauncherStore();
-
-  return (
-    <div className="app">
-      <Titlebar />
-      <div className="content">
-        {isLoggedIn ? <MainApp /> : <LoginScreen />}
-      </div>
+      )}
     </div>
   );
 }

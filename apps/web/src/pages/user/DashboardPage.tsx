@@ -1,38 +1,16 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import Navbar from '../../components/common/Navbar';
-
-interface StoredUser {
-  _id: string; username: string; email: string;
-  role: string; avatarUrl?: string;
-}
-
-interface ServerInstance {
-  _id: string; status: string;
-  name: string; ip?: string;
-  config: { tier: string; };
-}
-
-const API = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
+import { useAppDispatch, useAppSelector } from '../../store/hooks';
+import { fetchServers } from '../../store/slices/serversSlice';
 
 export default function DashboardPage() {
-  const navigate = useNavigate();
-  const [user, setUser] = useState<StoredUser | null>(null);
-  const [servers, setServers] = useState<ServerInstance[]>([]);
-  const [loading, setLoading] = useState(true);
+  const user = useAppSelector((state) => state.auth.user);
+  const { servers, loading } = useAppSelector((state) => state.servers);
+  const dispatch = useAppDispatch();
   const [copied, setCopied] = useState<string | null>(null);
 
   useEffect(() => {
-    const raw = localStorage.getItem('sc_user');
-    if (!raw) { navigate('/login', { replace: true }); return; }
-    setUser(JSON.parse(raw) as StoredUser);
-
-    fetch(`${API}/api/servers`)
-      .then(r => r.json() as Promise<{ data: ServerInstance[] }>)
-      .then(s => setServers(s.data ?? []))
-      .catch(console.error)
-      .finally(() => setLoading(false));
-  }, [navigate]);
+    dispatch(fetchServers());
+  }, [dispatch]);
 
   function copyIP(host: string) {
     if (!host) return;
@@ -45,11 +23,8 @@ export default function DashboardPage() {
 
   return (
     <>
-      <Navbar />
-
-      <div className="pixel-container">
-        {/* User Profile Header */}
-        <div className="pixel-panel" style={{ marginBottom: 32, display: 'flex', alignItems: 'center', gap: 24 }}>
+      {/* User Profile Header */}
+      <div className="pixel-panel" style={{ marginBottom: 32, display: 'flex', alignItems: 'center', gap: 24 }}>
           {user.avatarUrl ? (
             <img src={user.avatarUrl} alt={user.username} style={{ width: 80, height: 80, border: '4px solid var(--c-border)', background: 'var(--c-sky)' }} />
           ) : (
@@ -62,7 +37,7 @@ export default function DashboardPage() {
               Welcome, {user.username}!
             </h1>
             <div style={{ fontWeight: 600, color: 'var(--c-text-muted)' }}>
-              {user.email} <span className={`pixel-badge ${user.role === 'admin' ? 'red' : 'green'}`} style={{ marginLeft: 8 }}>{user.role}</span>
+              {(user as any).email} <span className={`pixel-badge ${user.role === 'admin' ? 'red' : 'green'}`} style={{ marginLeft: 8 }}>{user.role}</span>
             </div>
           </div>
         </div>
@@ -84,7 +59,7 @@ export default function DashboardPage() {
                   <div>
                     <h3 className="pixel-subtitle" style={{ fontSize: 16, marginBottom: 8 }}>{s.name || 'Unnamed Server'}</h3>
                     <div style={{ fontSize: 12, color: 'var(--c-text-muted)', fontWeight: 600, textTransform: 'capitalize' }}>
-                      {s.config?.tier || 'mini'} Tier
+                      {typeof s.config === 'object' ? (s.config as any).tier : 'custom'} Tier
                     </div>
                   </div>
                   {s.status === 'running' ? (
@@ -110,7 +85,6 @@ export default function DashboardPage() {
             ))}
           </div>
         )}
-      </div>
     </>
   );
 }

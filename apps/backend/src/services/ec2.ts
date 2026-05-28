@@ -1,7 +1,6 @@
 import { EC2Client, RunInstancesCommand } from '@aws-sdk/client-ec2';
 import crypto from 'crypto';
-import { ServerModel, type ServerDocument } from '../db/models/Server.model.js';
-import { ImageModel } from '../db/models/Image.model.js';
+import {  type ServerDocument } from '../db/models/Server.model.js';
 import { ConfigModel } from '../db/models/Config.model.js';
 import { TIER_SPECS, type ServerTier } from '@sherycraft/shared-types';
 
@@ -34,37 +33,23 @@ export async function provisionServer(
     throw new Error('Config not found for server');
   }
 
-  // Lookup Base Image
-  const baseImage = await ImageModel.findOne({
-    loader: config.loader,
-    mincraftversion: config.mincraftversion,
-  });
-
-  // Construct Manifest Payload to hash
-  const manifestPayload = {
-    serverId: server._id.toString(),
-    configId: server.config.toString(),
-    loader: config.loader,
-    mincraftversion: config.mincraftversion,
-    imageUrl: baseImage ? baseImage.pixxoUrl : null,
-    backupUrl: server.backupUrl || null,
-  };
-
-  const manifestHash = crypto.createHash('sha256').update(JSON.stringify(manifestPayload)).digest('hex');
-
   // Build UserData script
   const userDataScript = `#!/bin/bash
-export SERVER_ID="${server._id.toString()}"
-export CONFIG_ID="${server.config.toString()}"
-export AGENT_SECRET="${agentSecret}"
-export MANIFEST_HASH="${manifestHash}"
-${baseImage ? `export IMAGE_URL="${baseImage.pixxoUrl}"` : ''}
-${server.backupUrl ? `export BACKUP_URL="${server.backupUrl}"` : ''}
-export API_URL="${process.env.API_URL || 'https://api.sherycraft.gg'}"
-export WS_URL="${process.env.WS_URL || 'wss://api.sherycraft.gg'}"
-  
-# Launch agent (assuming it's installed on the AMI)
-systemctl restart sherycraft-agent || true
+# Provide variables to the agent
+cat << 'EOF' > /srv/sherycraft/agent/.env
+SERVER_ID="${server._id.toString()}"
+CONFIG_ID="${server.config.toString()}"
+AGENT_SECRET="${agentSecret}"
+API_URL="${process.env.API_URL}"
+WS_URL="${process.env.WS_URL}"
+INTERNAL_API_KEY="${process.env.INTERNAL_API_KEY || ''}"
+EOF
+
+# Ensure proper permissions if root created it
+chown ubuntu:ubuntu /srv/sherycraft/agent/.env
+
+# Launch all services using the start-all.sh script as the ubuntu user
+su - ubuntu -c "bash /srv/sherycraft/server/start-all.sh"
 `;
 
   const userDataBase64 = Buffer.from(userDataScript).toString('base64');

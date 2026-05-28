@@ -38,29 +38,26 @@ export default function ServerMods({
   // Actions
   const [installing, setInstalling] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
   const [rpUploading, setRpUploading] = useState(false);
-  const [rpDragOver, setRpDragOver] = useState(false);
   const [urlInput, setUrlInput] = useState('');
   const [urlName, setUrlName] = useState('');
   const [importing, setImporting] = useState(false);
-  const [togglingRpId, setTogglingRpId] = useState<string | null>(null);
   const [deletingRpId, setDeletingRpId] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const rpFileInputRef = useRef<HTMLInputElement>(null);
 
-  const loader = ['paper', 'spigot'].includes(server.config.loader) ? 'paper'
-    : ['arclight', 'neoforge'].includes(server.config.loader) ? 'neoforge'
-      : ['forge'].includes(server.config.loader) ? 'forge' : '';
-  const defaultVersion = server.config.mincraftversion || '1.21.1';
+  const loader = ['paper', 'spigot'].includes((server.config as any).loader) ? 'paper'
+    : ['arclight', 'neoforge'].includes((server.config as any).loader) ? 'neoforge'
+      : ['forge'].includes((server.config as any).loader) ? 'forge' : '';
+  const defaultVersion = (server.config as any).mincraftversion || '1.21.1';
 
   // Set default search version when modal opens
   React.useEffect(() => {
     if (showModal && searchVersion === 'any' && results.length === 0) {
       setSearchVersion(defaultVersion);
     }
-  }, [showModal, defaultVersion]);
+  }, [showModal, defaultVersion, searchVersion, results.length]);
 
   // Physical files from agent
   const [physicalFiles, setPhysicalFiles] = useState<{
@@ -70,16 +67,18 @@ export default function ServerMods({
   }>({ mods: [], plugins: [], resourcePacks: [] });
   const [deletingPhysical, setDeletingPhysical] = useState<string | null>(null);
 
+  const configId = (server.config as any)?._id;
   const fetchPhysicalFiles = useCallback(async () => {
+    if (!configId) return;
     try {
-      const res: any = await api.get(`/api/servers/${server.config.id}/physical-files`);
+      const res: any = await api.get(`/api/servers/${configId}/files/physical-files`);
       if (res.data?.success && res.data.data) {
         setPhysicalFiles(res.data.data);
       }
     } catch (err) {
       console.error('Failed to fetch physical files:', err);
     }
-  }, [server.config.id]);
+  }, [configId]);
 
   React.useEffect(() => {
     fetchPhysicalFiles();
@@ -88,10 +87,10 @@ export default function ServerMods({
   }, [fetchPhysicalFiles]);
 
   async function deletePhysicalFile(type: 'mod' | 'plugin' | 'resourcepack', filename: string) {
-    if (!confirm(`Delete untracked file "${filename}" from the server?`)) {return;}
+    if (!confirm(`Delete untracked file "${filename}" from the server?`)) { return; }
     setDeletingPhysical(filename);
     try {
-      await api.delete(`/api/servers/${server.config.id}/physical-files?type=${type}&filename=${encodeURIComponent(filename)}`);
+      await api.delete(`/api/servers/${(server.config as any)._id}/files/physical-files?type=${type}&filename=${encodeURIComponent(filename)}`);
       // Optimistically update local state
       setPhysicalFiles(prev => ({
         ...prev,
@@ -106,7 +105,7 @@ export default function ServerMods({
     }
   }
 
-  const installedModules: any[] = server.config.modules || [];
+  const installedModules: any[] = (server.config as any).modules || [];
   const resourcePacks: ResourcePack[] = (server.config as any).resourcePacks || [];
 
   // Split installed modules
@@ -127,7 +126,7 @@ export default function ServerMods({
   // -- Search -------------------------------------------------------------------
   async function handleSearch(e: React.FormEvent) {
     e.preventDefault();
-    if (!query.trim()) {return;}
+    if (!query.trim()) { return; }
     setSearching(true);
     try {
       if (filter === 'resourcepack') {
@@ -155,58 +154,77 @@ export default function ServerMods({
   async function installModule(mod: any) {
     setInstalling(mod.id);
     const isRp = (mod.type || '').toLowerCase().includes('resource');
-    setTimeout(() => {
-      setServer((prev: any) => {
-        if (!prev) return prev;
-        const newServer = JSON.parse(JSON.stringify(prev));
-        if (isRp) {
-          if (!newserver.config.resourcePacks) newserver.config.resourcePacks = [];
-          newserver.config.resourcePacks.push({
-            id: mod.id,
-            name: mod.name,
-            projectId: mod.id,
-            provider: mod.provider,
-            url: mod.url,
-            required: false,
-            size: 0,
-            hasIcon: !!mod.icon
-          });
-        } else {
-          if (!newserver.config.modules) newserver.config.modules = [];
-          newserver.config.modules.push({
-            type: mod.type || mod.provider,
-            projectId: mod.id,
-            name: mod.name,
-            filename: `${mod.slug || mod.name}.jar`,
-            url: mod.url || ''
-          });
-        }
-        return newServer;
-      });
+    try {
+      const updatedConfig = JSON.parse(JSON.stringify(server.config || {}));
+
+      if (isRp) {
+        if (!updatedConfig.resourcePacks) updatedConfig.resourcePacks = [];
+        updatedConfig.resourcePacks.push({
+          id: mod.id,
+          name: mod.name,
+          projectId: mod.id,
+          provider: mod.provider,
+          url: mod.url,
+          required: false,
+          size: 0,
+          hasIcon: !!mod.icon
+        });
+      } else {
+        if (!updatedConfig.modules) updatedConfig.modules = [];
+        updatedConfig.modules.push({
+          type: mod.type || mod.provider,
+          projectId: mod.id,
+          name: mod.name,
+          filename: `${mod.slug || mod.name}.jar`,
+          url: mod.url || ''
+        });
+      }
+
+      // Save to DB
+      await api.patch(`/api/servers/${server._id}`, { config: updatedConfig });
+
+      // Tell agent to install live
+      if (server.status === 'running' && mod.url) {
+        await api.post(`/api/servers/${server._id}/install-mod`, {
+          url: mod.url,
+          type: isRp ? 'resource' : (mod.type === 'plugin' ? 'plugin' : 'mod'),
+          fileName: `${mod.slug || mod.name}.jar`
+        }).catch(err => console.error('Agent install failed:', err));
+      }
+
+      setServer((prev: any) => ({ ...prev, config: updatedConfig }));
+    } catch (err: any) {
+      alert('Failed to save mod: ' + err.message);
+    } finally {
       setInstalling(null);
-    }, 500);
+    }
   }
 
   async function uninstallModule(projectId: string) {
-    if (!confirm('Uninstall this module?')) {return;}
+    if (!confirm('Uninstall this module?')) return;
     setInstalling(projectId);
-    setTimeout(() => {
-      setServer((prev: any) => {
-        if (!prev) return prev;
-        const newServer = JSON.parse(JSON.stringify(prev));
-        if (newserver.config.modules) {
-          newserver.config.modules = newserver.config.modules.filter((m: any) => m.projectId !== projectId && m.name !== projectId);
-        }
-        return newServer;
-      });
+    try {
+      const updatedConfig = JSON.parse(JSON.stringify(server.config || {}));
+      if (updatedConfig.modules) {
+        updatedConfig.modules = updatedConfig.modules.filter((m: any) => m.projectId !== projectId && m.name !== projectId);
+      }
+
+      await api.patch(`/api/servers/${server._id}`, { config: updatedConfig });
+
+      // We don't delete live from the agent yet to be safe, they can delete it via File Manager or Untracked Files.
+
+      setServer((prev: any) => ({ ...prev, config: updatedConfig }));
+    } catch (err: any) {
+      alert('Failed to uninstall mod: ' + err.message);
+    } finally {
       setInstalling(null);
-    }, 500);
+    }
   }
 
   // -- Upload JAR / ZIP ---------------------------------------------------------
   async function handleJarUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file) {return;}
+    if (!file) { return; }
 
     if (file.name.endsWith('.zip')) {
       await uploadResourcePack(file);
@@ -216,8 +234,8 @@ export default function ServerMods({
         setServer((prev: any) => {
           if (!prev) return prev;
           const newServer = JSON.parse(JSON.stringify(prev));
-          if (!newserver.config.modules) newserver.config.modules = [];
-          newserver.config.modules.push({
+          if (!newServer.config.modules) newServer.config.modules = [];
+          newServer.config.modules.push({
             type: 'direct',
             projectId: `upload-${Date.now()}`,
             name: file.name,
@@ -227,7 +245,7 @@ export default function ServerMods({
           return newServer;
         });
         setUploading(false);
-        if (fileInputRef.current) {fileInputRef.current.value = '';}
+        if (fileInputRef.current) { fileInputRef.current.value = ''; }
       }, 500);
     }
   }
@@ -236,14 +254,12 @@ export default function ServerMods({
   async function uploadResourcePack(file: File) {
     if (!file.name.endsWith('.zip')) { alert('Resource packs must be .zip files'); return; }
     setRpUploading(true);
-    setUploadProgress(0);
-    const iv = setInterval(() => setUploadProgress(p => Math.min(p + 8, 85)), 300);
     setTimeout(() => {
       setServer((prev: any) => {
         if (!prev) return prev;
         const newServer = JSON.parse(JSON.stringify(prev));
-        if (!newserver.config.resourcePacks) newserver.config.resourcePacks = [];
-        newserver.config.resourcePacks.push({
+        if (!newServer.config.resourcePacks) newServer.config.resourcePacks = [];
+        newServer.config.resourcePacks.push({
           id: `rp-upload-${Date.now()}`,
           name: file.name,
           url: '',
@@ -253,22 +269,20 @@ export default function ServerMods({
         });
         return newServer;
       });
-      clearInterval(iv);
-      setUploadProgress(100);
-      setTimeout(() => { setRpUploading(false); setUploadProgress(0); }, 600);
-      if (rpFileInputRef.current) {rpFileInputRef.current.value = '';}
+      setTimeout(() => { setRpUploading(false); }, 600);
+      if (rpFileInputRef.current) { rpFileInputRef.current.value = ''; }
     }, 1000);
   }
 
   async function importRpFromUrl() {
-    if (!urlInput.trim()) {return;}
+    if (!urlInput.trim()) { return; }
     setImporting(true);
     setTimeout(() => {
       setServer((prev: any) => {
         if (!prev) return prev;
         const newServer = JSON.parse(JSON.stringify(prev));
-        if (!newserver.config.resourcePacks) newserver.config.resourcePacks = [];
-        newserver.config.resourcePacks.push({
+        if (!newServer.config.resourcePacks) newServer.config.resourcePacks = [];
+        newServer.config.resourcePacks.push({
           id: `custom-${Date.now()}`,
           name: urlName.trim() || 'Custom Pack',
           url: urlInput.trim(),
@@ -288,7 +302,7 @@ export default function ServerMods({
 
     // Optimistically update the UI state
     setServer((prev: any) => {
-      if (!prev) {return prev;}
+      if (!prev) { return prev; }
       const updatedPacks = (prev.config.resourcePacks || []).map((rp: any) => {
         if (rp.id === pack.id) {
           return { ...rp, required: !originalRequired };
@@ -306,14 +320,14 @@ export default function ServerMods({
   }
 
   async function deleteRp(pack: ResourcePack) {
-    if (!confirm(`Remove "${pack.name}"?`)) {return;}
+    if (!confirm(`Remove "${pack.name}"?`)) { return; }
     setDeletingRpId(pack.id);
     setTimeout(() => {
       setServer((prev: any) => {
         if (!prev) return prev;
         const newServer = JSON.parse(JSON.stringify(prev));
-        if (newserver.config.resourcePacks) {
-          newserver.config.resourcePacks = newserver.config.resourcePacks.filter((rp: any) => rp.id !== pack.id);
+        if (newServer.config.resourcePacks) {
+          newServer.config.resourcePacks = newServer.config.resourcePacks.filter((rp: any) => rp.id !== pack.id);
         }
         return newServer;
       });
@@ -321,11 +335,7 @@ export default function ServerMods({
     }, 500);
   }
 
-  const onRpDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault(); setRpDragOver(false);
-    const file = e.dataTransfer.files[0];
-    if (file) {uploadResourcePack(file);}
-  }, []);
+
 
   function closeModal() {
     setShowModal(false); setQuery(''); setResults([]); setFilter('all');
@@ -334,26 +344,24 @@ export default function ServerMods({
 
   // Filter results
   const filteredResults = results.filter(r => {
-    if (filter === 'all') {return true;}
-    if (filter === 'resourcepack') {return (r.type || '').toLowerCase().includes('resource');}
-    if (filter === 'mod') {return (r.type || '').toLowerCase() === 'mod';}
-    if (filter === 'plugin') {return ['plugin', 'paper', 'spigot', 'bukkit', 'hangar'].includes((r.type || '').toLowerCase());}
+    if (filter === 'all') { return true; }
+    if (filter === 'resourcepack') { return (r.type || '').toLowerCase().includes('resource'); }
+    if (filter === 'mod') { return (r.type || '').toLowerCase() === 'mod'; }
+    if (filter === 'plugin') { return ['plugin', 'paper', 'spigot', 'bukkit', 'hangar'].includes((r.type || '').toLowerCase()); }
     return true;
   });
 
   function formatBytes(b: number) {
-    if (!b) {return '';}
-    if (b < 1024 * 1024) {return `${(b / 1024).toFixed(0)} KB`;}
+    if (!b) { return ''; }
+    if (b < 1024 * 1024) { return `${(b / 1024).toFixed(0)} KB`; }
     return `${(b / 1024 / 1024).toFixed(1)} MB`;
   }
 
-  function packFormatLabel(f: number) {
-    const m: Record<number, string> = { 22: '1.20.5ΓÇô1.21', 34: '1.21.1', 15: '1.20.3ΓÇô4', 12: '1.20', 13: '1.20.2' };
-    return m[f] ? `v${f} ┬╖ MC ${m[f]}` : f ? `v${f}` : '';
-  }
+
 
   // -- Module Card --------------------------------------------------------------
-  function ModuleCard({ m, i, isRp = false }: { m: any; i: number; isRp?: boolean }) {
+  // -- Module Card --------------------------------------------------------------
+  function renderModuleCard({ m, i, isRp = false }: { m: any; i: number; isRp?: boolean }) {
     if (isRp) {
       const displayId = m.id;
       return (
@@ -361,14 +369,14 @@ export default function ServerMods({
           <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ fontWeight: 600, fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={m.name}>{m.name}</div>
             <div style={{ fontSize: 9, color: 'var(--c-text-muted)', display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'wrap', marginTop: 2 }}>
-              <span>≡ƒÄ¿ RESOURCE PACK</span>
-              {m.size > 0 && <span>┬╖ {formatBytes(m.size)}</span>}
+              <span><img src="https://minecraft.wiki/images/Painting_JE2_BE2.png" alt="RP" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> RESOURCE PACK</span>
+              {m.size > 0 && <span>· {formatBytes(m.size)}</span>}
             </div>
           </div>
           <div style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
             <button className={`pixel-btn ${m.required ? 'pixel-btn-green' : 'pixel-btn-white'}`} style={{ padding: '3px 6px', fontSize: 8 }}
               onClick={() => toggleRpRequired(m)}>
-              {m.required ? 'Γ£ô REQ' : 'Γùï OPT'}
+              {m.required ? <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}> <img src="https://minecraft.wiki/images/Lime_Dye_JE2_BE2.png" alt="V" width={12} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> REQ </span> : <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}> <img src="https://minecraft.wiki/images/Light_Gray_Dye_JE2_BE2.png" alt="O" width={12} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> OPT </span>}
             </button>
             <button className="pixel-btn pixel-btn-red" style={{ padding: '3px 8px', fontSize: 10 }}
               onClick={() => deleteRp(m)} disabled={deletingRpId === m.id}>
@@ -382,8 +390,8 @@ export default function ServerMods({
     const displayId = m.projectId || m.name;
     const isPreset = !m.projectId || m.type === 'unresolved';
     const typeBadge = m.type === 'direct'
-      ? (m.isPlugin ? '≡ƒöî' : 'ΓÜÖ∩╕Å')
-      : isPreset ? 'ΓÜí' : (m.isPlugin ? '≡ƒöî' : 'ΓÜÖ∩╕Å');
+      ? (m.isPlugin ? <img src="https://minecraft.wiki/images/Repeating_Command_Block_JE4_BE2.png" alt="Plugin" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> : <img src="https://minecraft.wiki/images/Conditional_Impulse_Command_Block.gif?3c6d3" alt="Mod" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} />)
+      : isPreset ? <img src="https://minecraft.wiki/images/Chain_Command_Block_JE4_BE2.png" alt="Preset" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> : (m.isPlugin ? <img src="https://minecraft.wiki/images/Repeating_Command_Block_JE4_BE2.png" alt="Plugin" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> : <img src="https://minecraft.wiki/images/Conditional_Impulse_Command_Block.gif?3c6d3" alt="Mod" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} />);
     return (
       <div key={`${displayId}-${i}`} style={{ border: '2px solid var(--c-border)', padding: '10px 12px', background: 'var(--c-white)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
         <div style={{ minWidth: 0, flex: 1 }}>
@@ -398,15 +406,15 @@ export default function ServerMods({
     );
   }
 
-  function SectionGroup({ title, icon, items, isRp = false }: { title: string; icon: string; items: any[]; isRp?: boolean }) {
-    if (items.length === 0) {return null;}
+  function renderSectionGroup({ title, icon, items, isRp = false }: { title: string; icon: React.ReactNode; items: any[]; isRp?: boolean }) {
+    if (items.length === 0) { return null; }
     return (
       <div style={{ marginBottom: 14 }}>
         <div style={{ fontFamily: 'var(--font-pixel)', fontSize: 9, color: 'var(--c-text-muted)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
           {icon} {title} <span style={{ background: 'var(--c-border)', color: 'var(--c-white)', padding: '1px 5px', fontSize: 8 }}>{items.length}</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 6 }}>
-          {items.map((m, i) => <ModuleCard key={i} m={m} i={i} isRp={isRp} />)}
+          {items.map((m, i) => renderModuleCard({ m, i, isRp }))}
         </div>
       </div>
     );
@@ -422,18 +430,18 @@ export default function ServerMods({
     const dbFilename = (m.filename || '').toLowerCase();
     const dbName = (m.name || '').toLowerCase();
     const normPhysical = normalizeString(filename);
-    
+
     // 1. Direct match on filename
     if (dbFilename && (dbFilename === filename || normalizeString(dbFilename) === normPhysical)) {
       return true;
     }
-    
+
     // 2. Direct match on normalized name (handles modernfix -> modernfix-neoforge-...)
     const normDbName = normalizeString(dbName);
     if (normPhysical.includes(normDbName) || normDbName.includes(normPhysical)) {
       return true;
     }
-    
+
     // 3. Match on first word of the name (handles "AuthMe Reloaded" -> AuthMe-...)
     const firstWord = dbName.split(/[\s-_]+/)[0];
     if (firstWord && firstWord.length >= 3) {
@@ -447,7 +455,7 @@ export default function ServerMods({
         return true;
       }
     }
-    
+
     return false;
   };
 
@@ -470,8 +478,8 @@ export default function ServerMods({
 
   const hasUntracked = untrackedMods.length > 0 || untrackedPlugins.length > 0 || untrackedResourcePacks.length > 0;
 
-  function UntrackedSectionGroup({ title, icon, files, type }: { title: string; icon: string; files: string[]; type: 'mod' | 'plugin' | 'resourcepack' }) {
-    if (files.length === 0) {return null;}
+  function renderUntrackedSectionGroup({ title, icon, files, type }: { title: string; icon: React.ReactNode; files: string[]; type: 'mod' | 'plugin' | 'resourcepack' }) {
+    if (files.length === 0) { return null; }
     return (
       <div style={{ marginBottom: 14 }}>
         <div style={{ fontFamily: 'var(--font-pixel)', fontSize: 9, color: 'var(--c-text-muted)', marginBottom: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -482,7 +490,7 @@ export default function ServerMods({
             <div key={`${filename}-${i}`} style={{ border: '2px dashed #f59e0b', padding: '10px 12px', background: '#fffbeb', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ fontWeight: 600, fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: '#b45309' }} title={filename}>{filename}</div>
-                <div style={{ fontSize: 9, color: '#d97706', textTransform: 'uppercase', marginTop: 2 }}>ΓÜá∩╕Å UNTRACKED FILE</div>
+                <div style={{ fontSize: 9, color: '#d97706', textTransform: 'uppercase', marginTop: 2 }}><img src="https://minecraft.wiki/images/Structure_Void_JE2_BE1.png" alt="Warn" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> UNTRACKED FILE</div>
               </div>
               <button className="pixel-btn pixel-btn-red" style={{ padding: '3px 8px', fontSize: 10, flexShrink: 0 }}
                 onClick={() => deletePhysicalFile(type, filename)} disabled={deletingPhysical === filename}>
@@ -512,16 +520,16 @@ export default function ServerMods({
 
         {installedModules.length === 0 && resourcePacks.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '24px 0', color: 'var(--c-text-muted)' }}>
-            <div style={{ fontSize: 28, marginBottom: 6 }}>≡ƒô¡</div>
+            <div style={{ fontSize: 28, marginBottom: 6 }}><img src="https://minecraft.wiki/images/Chest.gif" alt="Empty" width={32} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /></div>
             <div style={{ fontFamily: 'var(--font-pixel)', fontSize: 9 }}>NONE INSTALLED</div>
           </div>
         ) : (
           <div className="scroll-y-hidden" style={{ maxHeight: 400 }}>
-            <SectionGroup title="PLUGINS" icon="≡ƒöî" items={installedPlugins} />
-            <SectionGroup title="MODS" icon="ΓÜÖ∩╕Å" items={installedMods} />
-            <SectionGroup title="RESOURCE PACKS" icon="≡ƒÄ¿" items={resourcePacks} isRp={true} />
-            <SectionGroup title="UPLOADED" icon="≡ƒôü" items={installedDirect} />
-            <SectionGroup title="PRESETS" icon="ΓÜí" items={installedPresets} />
+            {renderSectionGroup({ title: "PLUGINS", icon: <img src="https://minecraft.wiki/images/Repeating_Command_Block_JE4_BE2.png" alt="Plugin" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} />, items: installedPlugins })}
+            {renderSectionGroup({ title: "MODS", icon: <img src="https://minecraft.wiki/images/Conditional_Impulse_Command_Block.gif?3c6d3" alt="Mod" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} />, items: installedMods })}
+            {renderSectionGroup({ title: "RESOURCE PACKS", icon: <img src="https://minecraft.wiki/images/Painting_JE2_BE2.png" alt="RP" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} />, items: resourcePacks, isRp: true })}
+            {renderSectionGroup({ title: "UPLOADED", icon: <img src="https://minecraft.wiki/images/Hopper_%28D%29_JE5.png" alt="Upload" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} />, items: installedDirect })}
+            {renderSectionGroup({ title: "PRESETS", icon: <img src="https://minecraft.wiki/images/Chain_Command_Block_JE4_BE2.png" alt="Preset" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} />, items: installedPresets })}
           </div>
         )}
       </div>
@@ -531,7 +539,7 @@ export default function ServerMods({
         <div className="pixel-panel" style={{ border: '4px solid #f59e0b', background: '#fffbeb' }}>
           <div style={{ marginBottom: 14 }}>
             <h3 className="pixel-subtitle" style={{ fontSize: 14, margin: 0, color: '#b45309', display: 'flex', alignItems: 'center', gap: 8 }}>
-              ΓÜá∩╕Å Untracked Server Files
+              <img src="https://minecraft.wiki/images/Structure_Void_JE2_BE1.png" alt="Warn" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> Untracked Server Files
             </h3>
             <p style={{ fontSize: 11, color: '#d97706', margin: '4px 0 0 0', lineHeight: 1.4 }}>
               These files are physically present on the server but are <strong>not registered in the database manifest</strong>.
@@ -540,9 +548,9 @@ export default function ServerMods({
           </div>
 
           <div className="scroll-y-hidden" style={{ maxHeight: 300 }}>
-            <UntrackedSectionGroup title="UNTRACKED PLUGINS" icon="≡ƒöî" files={untrackedPlugins} type="plugin" />
-            <UntrackedSectionGroup title="UNTRACKED MODS" icon="ΓÜÖ∩╕Å" files={untrackedMods} type="mod" />
-            <UntrackedSectionGroup title="UNTRACKED RESOURCE PACKS" icon="≡ƒÄ¿" files={untrackedResourcePacks} type="resourcepack" />
+            {renderUntrackedSectionGroup({ title: "UNTRACKED PLUGINS", icon: <img src="https://minecraft.wiki/images/Repeating_Command_Block_JE4_BE2.png" alt="Plugin" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} />, files: untrackedPlugins, type: "plugin" })}
+            {renderUntrackedSectionGroup({ title: "UNTRACKED MODS", icon: <img src="https://minecraft.wiki/images/Conditional_Impulse_Command_Block.gif?3c6d3" alt="Mod" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} />, files: untrackedMods, type: "mod" })}
+            {renderUntrackedSectionGroup({ title: "UNTRACKED RESOURCE PACKS", icon: <img src="https://minecraft.wiki/images/Painting_JE2_BE2.png" alt="RP" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} />, files: untrackedResourcePacks, type: "resourcepack" })}
           </div>
         </div>
       )}
@@ -550,13 +558,13 @@ export default function ServerMods({
       {/* -- ADD MODULE MODAL -- */}
       {showModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
-          onClick={e => { if (e.target === e.currentTarget) {closeModal();} }}>
+          onClick={e => { if (e.target === e.currentTarget) { closeModal(); } }}>
           <div className="pixel-panel" style={{ width: '100%', maxWidth: 700, maxHeight: '88vh', display: 'flex', flexDirection: 'column', padding: 0, overflow: 'hidden' }}>
 
             {/* Modal header */}
             <div style={{ padding: '14px 18px', borderBottom: '4px solid var(--c-border)', background: 'var(--c-border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-              <span style={{ fontFamily: 'var(--font-pixel)', fontSize: 11, color: 'var(--c-white)' }}>≡ƒöì ADD MOD / PLUGIN / RESOURCE PACK</span>
-              <button onClick={closeModal} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-white)', fontSize: 22, lineHeight: 1 }}>├ù</button>
+              <span style={{ fontFamily: 'var(--font-pixel)', fontSize: 11, color: 'var(--c-white)', display: 'flex', alignItems: 'center', gap: 6 }}><img src="https://minecraft.wiki/images/Experience_Orb.gif" alt="+" width={14} style={{ imageRendering: 'pixelated' }} /> ADD MOD / PLUGIN / RESOURCE PACK</span>
+              <button onClick={closeModal} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--c-white)', fontSize: 22, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><img src="https://minecraft.wiki/images/Barrier_%28held%29_JE2_BE2.png?c4806" alt="x" width={16} style={{ imageRendering: 'pixelated' }} /></button>
             </div>
 
             <div style={{ flex: 1, overflowY: 'auto', padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -564,13 +572,13 @@ export default function ServerMods({
               {/* Upload jar */}
               <div style={{ border: '3px dashed var(--c-border)', padding: 14, display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', background: '#f8fafc' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontFamily: 'var(--font-pixel)', fontSize: 9, marginBottom: 2 }}>≡ƒôü UPLOAD .JAR / .ZIP / RESOURCE PACK</div>
+                  <div style={{ fontFamily: 'var(--font-pixel)', fontSize: 9, marginBottom: 2 }}><img src="https://minecraft.wiki/images/Hopper_%28D%29_JE5.png" alt="Upload" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> UPLOAD .JAR / .ZIP / RESOURCE PACK</div>
                   <div style={{ fontSize: 11, color: 'var(--c-text-muted)' }}>Auto-detected as mod, plugin, or resource pack.</div>
                 </div>
                 <input ref={fileInputRef} type="file" accept=".jar,.zip" style={{ display: 'none' }} onChange={handleJarUpload} />
                 <button className="pixel-btn pixel-btn-green" style={{ padding: '7px 14px', fontSize: 10, flexShrink: 0 }}
                   onClick={() => fileInputRef.current?.click()} disabled={uploading || rpUploading}>
-                  {uploading || rpUploading ? 'ΓÅ│ Uploading...' : 'Γ¼å Upload File'}
+                  {uploading || rpUploading ? <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}> <img src="https://minecraft.wiki/images/Clock_JE3_BE3.gif" alt="Time" width={14} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> Uploading... </span> : <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}> <img src="https://minecraft.wiki/images/Arrow_JE2_BE1.png" alt="Up" width={14} style={{ imageRendering: 'pixelated', verticalAlign: 'middle', transform: 'rotate(-90deg)' }} /> Upload File </span>}
                 </button>
               </div>
 
@@ -584,11 +592,11 @@ export default function ServerMods({
               {/* Filter tabs */}
               <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
                 {([
-                  { id: 'all', label: '≡ƒîÉ All' },
-                  { id: 'plugin', label: '≡ƒöî Plugins' },
-                  { id: 'mod', label: 'ΓÜÖ∩╕Å Mods' },
-                  { id: 'resourcepack', label: '≡ƒÄ¿ Resource Packs' },
-                ] as { id: FilterType; label: string }[]).map(f => (
+                  { id: 'all', label: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}> <img src="https://minecraft.wiki/images/Grass_Block_JE7_BE6.png" alt="All" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> All </span> },
+                  { id: 'plugin', label: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}> <img src="https://minecraft.wiki/images/Repeating_Command_Block_JE4_BE2.png" alt="Plugin" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> Plugins </span> },
+                  { id: 'mod', label: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}> <img src="https://minecraft.wiki/images/Conditional_Impulse_Command_Block.gif?3c6d3" alt="Mod" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> Mods </span> },
+                  { id: 'resourcepack', label: <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}> <img src="https://minecraft.wiki/images/Painting_JE2_BE2.png" alt="RP" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> Resource Packs </span> },
+                ] as { id: FilterType; label: React.ReactNode }[]).map(f => (
                   <button key={f.id} onClick={() => { setFilter(f.id); setResults([]); }}
                     className={`pixel-btn ${filter === f.id ? 'pixel-btn-blue' : 'pixel-btn-white'}`}
                     style={{ padding: '6px 12px', fontSize: 9 }}>
@@ -632,10 +640,10 @@ export default function ServerMods({
               {/* URL import inside modal for resource packs */}
               {filter === 'resourcepack' && (
                 <div style={{ border: '2px solid var(--c-border)', padding: 12, background: '#f8fafc', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div style={{ fontFamily: 'var(--font-pixel)', fontSize: 9, color: 'var(--c-text)' }}>≡ƒöù IMPORT REMOTE RESOURCE PACK</div>
+                  <div style={{ fontFamily: 'var(--font-pixel)', fontSize: 9, color: 'var(--c-text)' }}><img src="https://minecraft.wiki/images/Lead_JE2_BE2.png" alt="Link" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> IMPORT REMOTE RESOURCE PACK</div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     <input type="text" className="pixel-input" placeholder="Pack name" value={urlName} onChange={e => setUrlName(e.target.value)} style={{ width: 140, flexShrink: 0 }} />
-                    <input type="url" className="pixel-input" placeholder="https://example.com/pack.zip" value={urlInput} onChange={e => setUrlInput(e.target.value)} style={{ flex: 1, minWidth: 180 }} onKeyDown={e => { if (e.key === 'Enter') {importRpFromUrl();} }} />
+                    <input type="url" className="pixel-input" placeholder="https://example.com/pack.zip" value={urlInput} onChange={e => setUrlInput(e.target.value)} style={{ flex: 1, minWidth: 180 }} onKeyDown={e => { if (e.key === 'Enter') { importRpFromUrl(); } }} />
                     <button className="pixel-btn pixel-btn-blue" style={{ padding: '7px 14px', fontSize: 10, flexShrink: 0 }} onClick={importRpFromUrl} disabled={importing || !urlInput.trim()}>
                       {importing ? '...' : 'Import'}
                     </button>
@@ -655,14 +663,14 @@ export default function ServerMods({
                       <div key={`${r.provider}-${r.id}`} style={{ border: '2px solid var(--c-border)', padding: 12, background: 'var(--c-white)', display: 'flex', gap: 10, alignItems: 'flex-start' }}>
                         {r.icon
                           ? <img src={r.icon} alt="" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 4, flexShrink: 0 }} />
-                          : <div style={{ width: 40, height: 40, background: '#e2e8f0', border: '2px solid var(--c-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, flexShrink: 0 }}>{isRp ? '≡ƒÄ¿' : '≡ƒôª'}</div>
+                          : <div style={{ width: 40, height: 40, background: '#e2e8f0', border: '2px solid var(--c-border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, flexShrink: 0 }}>{isRp ? <img src="https://minecraft.wiki/images/Painting_JE2_BE2.png" alt="RP" width={16} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> : <img src="https://minecraft.wiki/images/Book_JE2_BE2.png" alt="Mod" width={24} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} />}</div>
                         }
                         <div style={{ flex: 1, minWidth: 0 }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
                             <div>
                               <a href={r.url} target="_blank" rel="noreferrer" style={{ fontWeight: 700, color: 'var(--c-blue)', textDecoration: 'none', fontSize: 13 }}>{r.name}</a>
                               <div style={{ fontSize: 10, color: 'var(--c-text-muted)', marginTop: 1, textTransform: 'capitalize' }}>
-                                {r.provider} ┬╖ {r.type} ┬╖ {(r.downloads || 0).toLocaleString()} dl
+                                {r.provider} · {r.type} · {(r.downloads || 0).toLocaleString()} dl
                               </div>
                             </div>
                             <button
@@ -671,7 +679,7 @@ export default function ServerMods({
                               onClick={() => installModule(r)}
                               disabled={isInstalled || installing === r.id}
                             >
-                              {installing === r.id ? '...' : isInstalled ? 'Γ£ô Done' : 'Install'}
+                              {installing === r.id ? '...' : isInstalled ? <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}> <img src="https://minecraft.wiki/images/Lime_Dye_JE2_BE2.png" alt="V" width={12} style={{ imageRendering: 'pixelated', verticalAlign: 'middle' }} /> Done </span> : 'Install'}
                             </button>
                           </div>
                           {r.description && <div style={{ fontSize: 11, color: 'var(--c-text)', marginTop: 5, wordBreak: 'break-word' }}>{r.description}</div>}

@@ -6,6 +6,23 @@ node_modules
 .cache
 .DS_Store
 cloudflared.log
+
 # Compiled Output
 dist
 build
+*.jar
+
+# Plugin Builds
+.gradle/
+gradle-bin/
+gradle.zip
+*/build
+*/bin
+
+# Logs
+logs/
+
+# Mock Environment
+AMI/**/*.jar
+AMI/server/velocity/plugins/
+!AMI/server/velocity/plugins/.gitkeep

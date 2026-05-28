@@ -1,15 +1,15 @@
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { io, Socket } from 'socket.io-client';
 import { api } from '../../lib/api';
-import type { ServerInstance } from '@sherycraft/shared-types';
 import { Play, Square, RotateCcw, Copy } from 'lucide-react';
+import { useAppSelector } from '../../store/hooks';
 import ServerConsole from '../../components/admin/ServerConsole';
-import ServerMetricsChart from '../../components/admin/ServerMetricsChart';
+
 import ServerOverview from '../../components/admin/ServerOverview';
 import ServerBackups from '../../components/admin/ServerBackups';
 import ServerFileManager from '../../components/admin/ServerFileManager';
 import ServerMods from '../../components/admin/ServerMods';
+import ServerClientMods from '../../components/admin/ServerClientMods';
 import ServerPlayers from '../../components/admin/ServerPlayers';
 import ServerSettings from '../../components/admin/ServerSettings';
 
@@ -57,25 +57,25 @@ const ACTIVE_STATES = new Set([
 export default function ServerMetricsPage() {
   const params = useParams<{ id: string }>();
   
-  const [server, setServer] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const servers = useAppSelector(state => state.servers.servers);
+  const cachedServer = servers.find(s => s._id === params.id);
+  
+  const [server, setServer] = useState<any>(cachedServer || null);
+  const [loading, setLoading] = useState(!cachedServer);
   const [error, setError] = useState('');
   
-  // Live status state — overrides DB status while server is booting
   const [liveStatus, setLiveStatus] = useState<string | null>(null);
-  const [liveStatusMessage, setLiveStatusMessage] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'console' | 'file-manager' | 'mods' | 'players' | 'backups' | 'settings'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'console' | 'file-manager' | 'mods' | 'client-packs' | 'players' | 'backups' | 'settings'>('overview');
 
   useEffect(() => {
     const hash = window.location.hash.replace('#', '');
-    if (['overview', 'console', 'file-manager', 'mods', 'players', 'backups', 'settings'].includes(hash)) {
+    if (['overview', 'console', 'file-manager', 'mods', 'client-packs', 'players', 'backups', 'settings'].includes(hash)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setActiveTab(hash as any);
     }
   }, []);
-  const [pack, setPack] = useState<any>(null);
   const [currentMetrics, setCurrentMetrics] = useState<any>(null);
-  const socketRef = useRef<Socket | null>(null);
 
   const handleCopyIP = () => {
     const host = (server?.config as any)?.domain || server?.ip;
@@ -127,55 +127,45 @@ export default function ServerMetricsPage() {
     void fetchServer();
   }, [params.id]);
 
-  // Live status via Socket.IO — no more polling!
+  // Live status via SSE
   useEffect(() => {
     if (!params.id) {return;}
     const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:4000';
     const token = localStorage.getItem('sc_access_token');
+    if (!token) return;
 
-    const socket = io(apiUrl, {
-      path: '/socket.io/',
-      transports: ['websocket'],
-      auth: { token },
-    });
+    const es = new EventSource(`${apiUrl}/api/servers/${params.id}/stream?token=${token}`);
 
-    socket.on('connect', () => {
-      // Subscribe to this server's room for live updates
-      socket.emit('subscribe:server', params.id);
-    });
-
-    socket.on('live_status', (data: { serverId: string; status?: string; statusMessage?: string }) => {
-      if (data.serverId !== params.id) {return;}
-      setServer((prev: any) => {
-        if (!prev) {return prev;}
-        const updates: any = {};
-        if (data.status) {
-          setLiveStatus(data.status);
-          if (data.status === 'online' || data.status === 'running') {updates.status = 'running';}
-          else if (data.status === 'terminated' || data.status === 'offline') {updates.status = 'offline';}
-          else {updates.status = data.status;}
+    es.onmessage = (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.type === 'status' || data.type === 'live_status') {
+          const status = data.type === 'status' ? data.status : data.payload?.status;
+          const statusMessage = data.payload?.statusMessage;
+          
+          if (status) {
+            setLiveStatus(status);
+            setServer((prev: any) => {
+              if (!prev) return prev;
+              let newStatus = status;
+              if (status === 'online' || status === 'running') newStatus = 'running';
+              if (status === 'terminated' || status === 'offline') newStatus = 'offline';
+              return { ...prev, status: newStatus, statusMessage: statusMessage || prev.statusMessage };
+            });
+          }
         }
-        if (data.statusMessage) {
-          updates.statusMessage = data.statusMessage;
+        
+        if (data.type === 'telemetry') {
+          setCurrentMetrics(data.telemetry);
         }
-        return Object.keys(updates).length > 0 ? { ...prev, ...updates } : prev;
-      });
-    });
+      } catch {
+        // Ignore parse errors
+      }
+    };
 
-    // Also listen to legacy status events
-    socket.on('status', (data: { serverId: string; status: string }) => {
-      if (data.serverId !== params.id) {return;}
-      setLiveStatus(data.status);
-      setServer((prev: any) => prev ? { ...prev, status: data.status } : prev);
-    });
-
-    // Listen to telemetry updates
-    socket.on('telemetry', (metrics: any) => {
-      setCurrentMetrics(metrics);
-    });
-
-    socketRef.current = socket;
-    return () => { socket.disconnect(); };
+    return () => {
+      es.close();
+    };
   }, [params.id]);
 
   if (loading) {return <div style={{ padding: 40, textAlign: 'center' }}>Loading server metrics...</div>;}
@@ -198,12 +188,9 @@ export default function ServerMetricsPage() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, overflow: 'hidden' }}>
       <div style={{ marginBottom: 24 }}>
-        <Link to="/admin" className="pixel-btn pixel-btn-white" style={{ display: 'inline-block', marginBottom: 16 }}>
-          ← Back to Servers
-        </Link>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
           <div style={{ flex: '1 1 min-content' }}>
-            <h2 className="pixel-title" style={{ fontSize: 32, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 12 }}>
+            <h2 className="pixel-title" style={{ fontSize: 32, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 12, textShadow: '2px 2px 0px rgba(0,0,0,0.2)' }}>
               {server.name}
             </h2>
             <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -229,7 +216,11 @@ export default function ServerMetricsPage() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flexDirection: 'column', alignItems: 'flex-end' }}>
+            <Link to="/admin" className="pixel-btn pixel-btn-white">
+              ← BACK TO SERVERS
+            </Link>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {['stopped', 'terminated', 'error', 'failed', 'provision_failed'].includes(displayStatus) && (
               <button 
                 className="pixel-btn pixel-btn-green"
@@ -280,6 +271,7 @@ export default function ServerMetricsPage() {
                 </button>
               </>
             )}
+            </div>
           </div>
         </div>
       </div>
@@ -287,13 +279,14 @@ export default function ServerMetricsPage() {
       {/* TABS + CONTENT wrapper */}
       <div style={{ width: '100%', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
         {/* TABS */}
-        <div className="tabs-scroll-container" style={{ marginBottom: 24, borderBottom: '4px solid var(--c-border)', width: '100%' }}>
-          <div style={{ display: 'flex', gap: 4, flexWrap: 'nowrap' }}>
+        <div className="tabs-scroll-container" style={{ marginBottom: 24, width: '100%' }}>
+          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
             {[
               { id: 'overview', label: 'Overview', icon: 'https://minecraft.wiki/images/Grass_Block_JE4.png' },
               { id: 'console', label: 'Console', icon: 'https://minecraft.wiki/images/Impulse_Command_Block.gif?fb024' },
               { id: 'file-manager', label: 'File Manager', icon: 'https://minecraft.wiki/images/Lectern_with_Book_%28S%29.png?0e413' },
               { id: 'mods', label: 'Mods/Plugins', icon: 'https://minecraft.wiki/images/Enchanting_Table.gif?904a7' },
+              { id: 'client-packs', label: 'Client Packs', icon: 'https://minecraft.wiki/images/Chest.gif?ca959' },
               { id: 'players', label: 'Players', icon: 'https://minecraft.wiki/images/Jack_o%27Lantern_%28S%29_BE2.png?e1981' },
               { id: 'backups', label: 'Backups', icon: 'https://minecraft.wiki/images/Ender_Chest_JE2_BE2.gif?90e80' },
               { id: 'settings', label: 'Settings', icon: 'https://minecraft.wiki/images/Invicon_Gear.gif?87d57' }
@@ -312,7 +305,6 @@ export default function ServerMetricsPage() {
                   gap: '8px',
                   opacity: activeTab === tab.id ? 1 : 0.8,
                   fontSize: 11,
-                  transform: activeTab === tab.id ? 'translateY(4px)' : 'none',
                   zIndex: activeTab === tab.id ? 10 : 1,
                   whiteSpace: 'nowrap',
                   flexShrink: 0,
@@ -337,11 +329,12 @@ export default function ServerMetricsPage() {
         </div>
 
         {/* TAB CONTENT */}
-        <div style={{ width: 0, minWidth: '100%', flex: 1, minHeight: 0, overflow: 'hidden', display: activeTab === 'console' ? 'flex' : 'block', flexDirection: 'column' }}>
+        <div style={{ width: 0, minWidth: '100%', flex: 1, minHeight: 0, overflowY: activeTab === 'console' ? 'hidden' : 'auto', overflowX: 'hidden', display: activeTab === 'console' ? 'flex' : 'block', flexDirection: 'column' }}>
           {activeTab === 'overview' && <ServerOverview server={server} currentMetrics={displayMetrics} />}
           {activeTab === 'console' && <ServerConsole serverId={server._id} apiUrl={import.meta.env.VITE_API_URL || 'http://localhost:4000'} serverStatus={displayStatus} />}
           {activeTab === 'file-manager' && <ServerFileManager server={server} />}
           {activeTab === 'mods' && <ServerMods server={server} setServer={setServer} />}
+          {activeTab === 'client-packs' && <ServerClientMods server={server} setServer={setServer} />}
           {activeTab === 'players' && <ServerPlayers server={server} updateSecurity={async (patch) => {
             await api.put(`/api/servers/${server._id}/security`, patch);
             setServer((prev: any) => ({ ...prev, manifest: { ...prev.manifest, security: { ...prev.config.security, ...patch } } }));

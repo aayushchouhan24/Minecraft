@@ -1,4 +1,3 @@
-import React from 'react';
 import { useLauncherStore } from '../store/launcherStore';
 
 export default function SettingsScreen() {

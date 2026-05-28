@@ -1,22 +1,64 @@
-import { useNavigate, useLocation } from 'react-router-dom';
-import Navbar from '../../components/common/Navbar';
-
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 // Read API URL from Vite's import.meta.env
 const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:4000';
 
 export default function LoginPage() {
+  const [params] = useSearchParams();
+
+  const [desktopLoginState, setDesktopLoginState] = useState<'idle' | 'authenticating' | 'success'>('idle');
+
+  useEffect(() => {
+    if (params.get('desktop') === 'true') {
+      localStorage.setItem('sc_desktop_login', 'true');
+
+      // If already logged in, immediately send token to desktop app
+      const existingToken = localStorage.getItem('sc_access_token');
+      const existingUserStr = localStorage.getItem('sc_user');
+      if (existingToken && existingUserStr) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setDesktopLoginState('authenticating');
+        const userB64 = btoa(existingUserStr);
+        fetch('http://127.0.0.1:13337/callback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: existingToken, user: userB64 })
+        }).then(() => {
+          setDesktopLoginState('success');
+          // Attempt to close the window automatically
+          setTimeout(() => { window.close(); }, 1500);
+        }).catch((err) => {
+          console.error('Failed to notify launcher', err);
+          setDesktopLoginState('idle'); // revert on fail
+        });
+      }
+    }
+  }, [params]);
+
+  if (desktopLoginState === 'authenticating' || desktopLoginState === 'success') {
+    return (
+      <>
+        <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
+          <div className="pixel-panel" style={{ maxWidth: 460, width: '100%', textAlign: 'center' }}>
+            <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: desktopLoginState === 'success' ? '#4ade80' : '#e2e8f0', border: '4px solid var(--c-border)', width: 64, height: 64, marginBottom: 24 }}>
+              <img src="https://minecraft.wiki/images/Grass_Block_JE4.png" alt="Dirt block" width={48} style={{ imageRendering: 'pixelated', opacity: desktopLoginState === 'success' ? 1 : 0.7 }} />
+            </div>
+            <h1 className="pixel-title" style={{ fontSize: 24, marginBottom: 12, color: 'var(--c-text)', textShadow: 'none' }}>
+              {desktopLoginState === 'success' ? 'Login Successful!' : 'Authenticating...'}
+            </h1>
+            <p style={{ color: 'var(--c-text-muted)', marginBottom: 32, fontWeight: 600 }}>
+              {desktopLoginState === 'success' ? 'You can safely close this tab and return to the launcher.' : 'Sending your session to the desktop app...'}
+            </p>
+          </div>
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
-      {/* Pixel Clouds Background */}
-      <div className="cloud" style={{ top: '10%', left: '5%', width: 120, height: 40 }} />
-      <div className="cloud" style={{ top: '15%', left: '8%', width: 80, height: 30, marginTop: -20, marginLeft: 20 }} />
 
-      <div className="cloud" style={{ top: '25%', right: '10%', width: 150, height: 50 }} />
-      <div className="cloud" style={{ top: '30%', right: '15%', width: 100, height: 40, marginTop: -20, marginLeft: 20 }} />
-
-      <Navbar />
-
-      <div className="pixel-container" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
+      <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: '60vh' }}>
         <div className="pixel-panel" style={{ maxWidth: 460, width: '100%', textAlign: 'center' }}>
 
           <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', background: '#e2e8f0', border: '4px solid var(--c-border)', width: 64, height: 64, marginBottom: 24 }}>

@@ -1,27 +1,21 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-
-interface StoredUser {
-  _id: string; username: string; role: string; avatarUrl?: string;
-}
+import { useAppDispatch, useAppSelector } from '../../store/hooks';
+import { logout } from '../../store/slices/authSlice';
 
 export default function Navbar() {
-  const [user, setUser] = useState<StoredUser | null>(null);
+  const user = useAppSelector((state) => state.auth.user);
+  const dispatch = useAppDispatch();
   const [mounted, setMounted] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setMounted(true);
-    try {
-      const raw = localStorage.getItem('sc_user');
-      if (raw) setUser(JSON.parse(raw) as StoredUser);
-    } catch { /* ignore */ }
   }, []);
 
-  function logout() {
-    localStorage.removeItem('sc_access_token');
-    localStorage.removeItem('sc_user');
-    setUser(null);
+  function handleLogout() {
+    dispatch(logout());
     navigate('/');
   }
 
@@ -37,12 +31,12 @@ export default function Navbar() {
 
       {/* Center links */}
       <div className="pixel-nav-links">
-        <Link to="/"          className="pixel-nav-link">Home</Link>
-        <Link to="/#servers"  className="pixel-nav-link">Servers</Link>
-        <Link to="/#download" className="pixel-nav-link">Download</Link>
+        <Link to="/" className="pixel-nav-link">Home</Link>
+        <Link to="/admin/servers" className="pixel-nav-link">Servers</Link>
+        <Link to="/admin/client-packs" className="pixel-nav-link">Clientpack</Link>
         {mounted && isAdmin && (
-          <Link to="/admin" className="pixel-nav-link" style={{ color: 'var(--c-blue-dark)', fontWeight: 'bold' }}>
-            Admin Panel
+          <Link to="/dashboard" className="pixel-nav-link" style={{ color: 'var(--c-blue-dark)', fontWeight: 'bold' }}>
+            Dashboard
           </Link>
         )}
       </div>
@@ -65,7 +59,7 @@ export default function Navbar() {
               )}
               <span className="pixel-user-name">{user.username}</span>
             </Link>
-            <button onClick={logout} className="pixel-btn pixel-btn-red" title="Logout" style={{ padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
+            <button onClick={handleLogout} className="pixel-btn pixel-btn-red" title="Logout" style={{ padding: '8px 16px', display: 'flex', alignItems: 'center', gap: 8, fontSize: 12 }}>
               <img src="https://minecraft.wiki/images/Pale_Oak_Wall_Hanging_Sign_%28S%29_JE3.png?a7550" alt="Sign" width={18} style={{ imageRendering: 'pixelated' }} />
               Logout
             </button>

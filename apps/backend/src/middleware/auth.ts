@@ -12,15 +12,29 @@ export interface AuthRequest extends Request {
 
 /** Requires a valid Bearer JWT. Attaches decoded payload to req.user. */
 export function requireAuth(req: AuthRequest, res: Response, next: NextFunction): void {
+  let token = '';
   const authHeader = req.headers.authorization;
-  if (!authHeader?.startsWith('Bearer ')) {
-    res.status(401).json({ success: false, error: 'Authorization header missing or malformed' });
+  
+  if (authHeader?.startsWith('Bearer ')) {
+    token = authHeader.slice(7);
+  } else if (req.query.token && typeof req.query.token === 'string') {
+    token = req.query.token;
+  }
+
+  if (!token) {
+    res.status(401).json({ success: false, error: 'Authorization token missing' });
     return;
   }
-  const token = authHeader.slice(7);
+  
   try {
     const publicKey = loadPublicKey();
     const payload = verifyJWT(token, publicKey);
+    
+    // Normalize payload: Auth system might use 'userId' instead of 'sub'
+    if ((payload as any).userId && !payload.sub) {
+      payload.sub = (payload as any).userId;
+    }
+    
     req.user = payload;
     next();
   } catch (err: unknown) {

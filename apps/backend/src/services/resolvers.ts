@@ -16,6 +16,63 @@ export async function resolveVanillaServer(version: string): Promise<string> {
   return serverJar;
 }
 
+export async function getSupportedVersions(runtime: string): Promise<string[]> {
+  try {
+    if (runtime === 'vanilla') {
+      const res = await axios.get('https://launchermeta.mojang.com/mc/game/version_manifest.json');
+      return res.data.versions.filter((v: any) => v.type === 'release').map((v: any) => v.id).slice(0, 50);
+    }
+    if (runtime === 'paper') {
+      const res = await axios.get('https://api.papermc.io/v2/projects/paper');
+      return res.data.versions.reverse().slice(0, 50);
+    }
+    if (runtime === 'purpur') {
+      const res = await axios.get('https://api.purpurmc.org/v2/purpur');
+      return res.data.versions.reverse().slice(0, 50);
+    }
+    if (runtime === 'fabric') {
+      const res = await axios.get('https://meta.fabricmc.net/v2/versions/game');
+      return res.data.filter((v: any) => v.stable).map((v: any) => v.version).slice(0, 50);
+    }
+    if (runtime === 'forge') {
+      const res = await axios.get('https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json');
+      const mcVersions = Array.from(new Set(Object.keys(res.data.promos).map(k => k.split('-')[0])));
+      return mcVersions.sort((a, b) => compareMcVersion(parseMcVersion(b), parseMcVersion(a))).slice(0, 50);
+    }
+    if (runtime === 'neoforge') {
+      const res = await axios.get('https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge');
+      const neoVersions = res.data.versions.reverse();
+      const mcVersions = new Set<string>();
+      
+      for (const v of neoVersions as string[]) {
+        const parts = v.split('.');
+        const major = parts[0];
+        const minor = parts[1];
+        if (major === '20') {
+           if (minor && minor !== '0') mcVersions.add(`1.20.${minor}`);
+           else mcVersions.add(`1.20`);
+        } else if (major === '21') {
+           if (minor && minor !== '0') mcVersions.add(`1.21.${minor}`);
+           else mcVersions.add(`1.21`);
+        }
+      }
+      return Array.from(mcVersions).slice(0, 50);
+    }
+    if (runtime === 'arclight') {
+      const res = await axios.get('https://files.hypoglycemia.icu/v1/files/arclight/minecraft');
+      return res.data.files
+        .map((f: any) => f.name)
+        .filter((v: string) => v && v.match(/^1\.\d+(\.\d+)?$/))
+        .sort((a: string, b: string) => compareMcVersion(parseMcVersion(b), parseMcVersion(a)))
+        .slice(0, 50);
+    }
+  } catch (e) {
+    console.error(`Failed to fetch versions for ${runtime}`, e);
+    return ['1.21.1', '1.20.4']; // Fallback
+  }
+  return ['1.21.1'];
+}
+
 export async function resolvePaperServer(version: string): Promise<string> {
   const buildsRes = await axios.get(`https://api.papermc.io/v2/projects/paper/versions/${version}/builds`);
   const builds = buildsRes.data.builds;
@@ -24,11 +81,19 @@ export async function resolvePaperServer(version: string): Promise<string> {
   const latestBuild = builds[builds.length - 1];
   return `https://api.papermc.io/v2/projects/paper/versions/${version}/builds/${latestBuild.build}/downloads/${latestBuild.downloads.application.name}`;
 }
-
 export async function resolveNeoForgeInstaller(mcVersion: string): Promise<string> {
   const res = await axios.get('https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge');
   const shortMcVer = mcVersion.replace(/^1\./, '');
-  const compatibleVersion = res.data.versions.reverse().find((v: string) => v.startsWith(shortMcVer) || v.startsWith(mcVersion));
+  
+  const prefixShort = shortMcVer + '.';
+  const prefixFull = mcVersion + '.';
+  
+  const compatibleVersion = res.data.versions.reverse().find((v: string) => 
+    v === shortMcVer || 
+    v === mcVersion || 
+    v.startsWith(prefixShort) || 
+    v.startsWith(prefixFull)
+  );
   
   if (!compatibleVersion) { throw new Error(`No NeoForge version found for Minecraft ${mcVersion}`); }
   return `https://maven.neoforged.net/releases/net/neoforged/neoforge/${compatibleVersion}/neoforge-${compatibleVersion}-installer.jar`;
@@ -49,16 +114,16 @@ export async function resolveArclight(version: string): Promise<string> {
     const loaderNames = loaders.map((f: any) => f.name);
     
     let selectedLoaderUrl = null;
-    if (loaderNames.includes('neoforge')) selectedLoaderUrl = loaders.find((f: any) => f.name === 'neoforge').link;
-    else if (loaderNames.includes('forge')) selectedLoaderUrl = loaders.find((f: any) => f.name === 'forge').link;
+    if (loaderNames.includes('neoforge')) { selectedLoaderUrl = loaders.find((f: any) => f.name === 'neoforge').link; }
+    else if (loaderNames.includes('forge')) { selectedLoaderUrl = loaders.find((f: any) => f.name === 'forge').link; }
 
     if (selectedLoaderUrl) {
       try {
         const snapshotRes = await axios.get(`${selectedLoaderUrl}/versions-snapshot`);
-        if (snapshotRes.data.files?.length > 0) return snapshotRes.data.files[0].permlink;
+        if (snapshotRes.data.files?.length > 0) { return snapshotRes.data.files[0].permlink; }
       } catch (e) {
         const stableRes = await axios.get(`${selectedLoaderUrl}/versions-stable`);
-        if (stableRes.data.files?.length > 0) return stableRes.data.files[0].permlink;
+        if (stableRes.data.files?.length > 0) { return stableRes.data.files[0].permlink; }
       }
     }
   } catch (e) {
@@ -66,6 +131,25 @@ export async function resolveArclight(version: string): Promise<string> {
   }
   return `https://github.com/IzzelAliz/Arclight/releases/download/${version}/arclight-neoforge-${version}.jar`;
 }
+
+export async function resolvePurpurServer(version: string): Promise<string> {
+  const buildsRes = await axios.get(`https://api.purpurmc.org/v2/purpur/${version}`);
+  const latestBuild = buildsRes.data.builds?.latest;
+  if (!latestBuild) { throw new Error(`No Purpur builds found for ${version}`); }
+  return `https://api.purpurmc.org/v2/purpur/${version}/${latestBuild}/download`;
+}
+
+export async function resolveFabricServer(version: string): Promise<string[]> {
+  // Returns [server-jar-url, fabric-loader-url] — both needed to bootstrap Fabric
+  const manifestRes = await axios.get('https://meta.fabricmc.net/v2/versions');
+  const loaderVersion = manifestRes.data.loader?.[0]?.version;
+  const installerVersion = manifestRes.data.installer?.[0]?.version;
+  if (!loaderVersion || !installerVersion) { throw new Error('Failed to resolve Fabric meta versions'); }
+  // Fabric provides a universal server launcher jar
+  const launchUrl = `https://meta.fabricmc.net/v2/versions/loader/${version}/${loaderVersion}/${installerVersion}/server/jar`;
+  return [launchUrl];
+}
+
 
 export async function resolveAdoptiumJava(version: string = '21'): Promise<string> {
   const res = await axios.get(`https://api.adoptium.net/v3/assets/latest/${version}/hotspot?os=linux&architecture=x64&image_type=jdk`);
@@ -164,7 +248,7 @@ async function resolveCustomUrl(input: ResolveDownloadUrlInput) {
 
 async function resolveModrinthUrl(input: ResolveDownloadUrlInput) {
   const loader = normalizeModrinthLoader(input.loader);
-  const url = `https://api.modrinth.com/v2/project/${input.id}/version?loaders=["${loader}"]&game_versions=["${input.version}"]`;
+  let url = `https://api.modrinth.com/v2/project/${input.id}/version?loaders=["${loader}"]&game_versions=["${input.version}"]`;
   
   let versions;
   try {
@@ -173,7 +257,23 @@ async function resolveModrinthUrl(input: ResolveDownloadUrlInput) {
   } catch (error) {
     throw new Error(`Failed to fetch Modrinth project: ${input.id}`);
   }
-  const version = versions?.[0];
+  
+  let version = versions?.[0];
+  
+  // Fallback: If exact version not found, fetch all versions and find closest minor match (e.g. 1.21.1 -> 1.21)
+  if (!version) {
+    const fallbackUrl = `https://api.modrinth.com/v2/project/${input.id}/version?loaders=["${loader}"]`;
+    try {
+      const fbResponse = await axios.get(fallbackUrl);
+      const allVersions = fbResponse.data;
+      const baseTarget = input.version.split('.').slice(0, 2).join('.');
+      
+      version = allVersions.find((v: any) => 
+        v.game_versions.some((gv: string) => gv.startsWith(baseTarget))
+      );
+    } catch(e) {}
+  }
+
   if (!version) throw new Error(`No compatible Modrinth version found for ${input.id} on ${input.version} (${loader})`);
 
   const file = version.files?.find((f: any) => f.primary) || version.files?.[0];

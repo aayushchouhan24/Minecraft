@@ -58,6 +58,12 @@ router.post('/logout', requireAuth, async (req: AuthRequest, res: Response, next
   }
 });
 
+// ── Agent Velocity Auth Sync ──────────────────────────────────
+// Returns empty users list until LimboAuth DB is fully implemented
+router.get('/velocity/users', (req: AuthRequest, res: Response) => {
+  res.json({ success: true, users: [] });
+});
+
 // ── Get Current User ──────────────────────────────────────────
 
 router.get('/me', requireAuth, async (req: AuthRequest, res: Response, next) => {

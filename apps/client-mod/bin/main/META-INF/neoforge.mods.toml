@@ -1,0 +1,10 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="sherycraftauth"
+version="1.0.0"
+displayName="SheryCraft Auth"
+authors="SheryCraft"
+description="Injects JWT token into the login process"

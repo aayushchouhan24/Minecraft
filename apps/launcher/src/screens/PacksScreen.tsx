@@ -1,164 +1,230 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLauncherStore } from '../store/launcherStore';
 import { apiFetch } from '../lib/api';
 
-interface Pack {
+interface Server {
   _id: string;
-  manifest: {
-    id: string;
-    name: string;
-    description: string;
-    version: string;
-    minecraft: string;
-    ramRecommendedGb: number;
-    server: { ip: string; port: number };
-  };
-  downloadUrl: string;
-  featured: boolean;
-}
-
-interface DeltaResponse {
-  toDownload: string[];
-  toDelete: string[];
-  upToDate: boolean;
-  downloadUrl: string;
+  name: string;
+  config: any;
+  subdomain?: string;
+  status: string;
+  playerCount?: number;
 }
 
 type LaunchState = 'idle' | 'syncing' | 'launching' | 'running';
 
 export default function PacksScreen() {
-  const { token, ramGb } = useLauncherStore();
-  const [packs, setPacks] = useState<Pack[]>([]);
+  const { token, user, logout } = useLauncherStore();
+  const [servers, setServers] = useState<Server[]>([]);
   const [loading, setLoading] = useState(true);
   const [launchState, setLaunchState] = useState<Record<string, LaunchState>>({});
-  const [syncProgress, setSyncProgress] = useState<Record<string, number>>({});
+  const [progress, setProgress] = useState<{ type: string; phase: string; task: number; total: number } | null>(null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    apiFetch<Pack[]>('/api/packs', {}, token ?? undefined)
-      .then(setPacks)
-      .catch(() => setError('Failed to load packs. Check your connection.'))
+  const loadServers = () => {
+    setLoading(true);
+    apiFetch<Server[]>('/api/servers', {}, token ?? undefined)
+      .then(setServers)
+      .catch(() => setError('Failed to load servers. Check your connection.'))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadServers();
+    if ((window as any).electronAPI) {
+      (window as any).electronAPI.onMinecraftClosed(() => {
+        setLaunchState({});
+        setProgress(null);
+      });
+      (window as any).electronAPI.onMcProgress((data: any) => {
+        setProgress(data);
+      });
+    }
   }, [token]);
 
-  async function handleLaunch(pack: Pack) {
+  useEffect(() => {
+    if (servers.length === 0 || !token) return;
+    
+    const eventSources: EventSource[] = [];
+    const API_URL = import.meta.env.VITE_API_URL ?? 'https://minecraft.aayushchouhan.in';
+
+    servers.forEach(server => {
+      const es = new EventSource(`${API_URL}/api/servers/${server._id}/stream?token=${token}`);
+      
+      es.onmessage = (e) => {
+        try {
+          const data = JSON.parse(e.data);
+          if (data.type === 'status' || data.type === 'live_status') {
+            const status = data.type === 'status' ? data.status : data.payload?.status;
+            if (status) {
+              setServers(prev => prev.map(s => s._id === server._id ? { ...s, status } : s));
+            }
+            if (data.payload?.telemetry) {
+              setServers(prev => prev.map(s => s._id === server._id ? { ...s, playerCount: data.payload.telemetry.players } : s));
+            }
+          }
+          if (data.type === 'telemetry') {
+            setServers(prev => prev.map(s => s._id === server._id ? { ...s, playerCount: data.telemetry.players } : s));
+          }
+        } catch (err) {}
+      };
+
+      eventSources.push(es);
+    });
+
+    return () => {
+      eventSources.forEach(es => es.close());
+    };
+  }, [servers.length, token]);
+
+  async function handleLaunch(server: Server) {
     setError('');
-    setLaunchState(prev => ({ ...prev, [pack.manifest.id]: 'syncing' }));
-    setSyncProgress(prev => ({ ...prev, [pack.manifest.id]: 0 }));
+    setLaunchState(prev => ({ ...prev, [server._id]: 'launching' }));
 
     try {
-      // Step 1: Delta sync check
-      const delta = await apiFetch<DeltaResponse>(
-        `/api/packs/${pack.manifest.id}/delta`,
-        { method: 'POST', body: JSON.stringify({ clientHashes: {} }) },
-        token ?? undefined
-      );
-
-      if (!delta.upToDate) {
-        // Simulate sync progress (real implementation uses Tauri download commands)
-        for (let i = 0; i <= 100; i += 10) {
-          await new Promise(r => setTimeout(r, 100));
-          setSyncProgress(prev => ({ ...prev, [pack.manifest.id]: i }));
-        }
-      }
-
-      // Step 2: Launch Minecraft via Tauri
-      setLaunchState(prev => ({ ...prev, [pack.manifest.id]: 'launching' }));
-
-      try {
-        // Dynamic import so web build doesn't break if Tauri isn't available
-        const { invoke } = await import('@tauri-apps/api/core');
-        await invoke('launch_minecraft', {
-          token: token,
-          packId: pack.manifest.id,
-          serverIp: pack.manifest.server.ip,
-          serverPort: pack.manifest.server.port,
-          ramGb,
+      if ((window as any).electronAPI) {
+        (window as any).electronAPI.launchMinecraft({
+          username: user?.username || 'Player',
+          token,
+          server
         });
-        setLaunchState(prev => ({ ...prev, [pack.manifest.id]: 'running' }));
-      } catch {
-        // Not in Tauri context (dev mode)
-        console.log('[Dev] Would launch:', pack.manifest.id, 'with token:', token?.slice(0, 20) + '…');
-        setLaunchState(prev => ({ ...prev, [pack.manifest.id]: 'idle' }));
+        setLaunchState(prev => ({ ...prev, [server._id]: 'running' }));
+      } else {
+        console.log('[Dev] Would launch:', server.name);
+        setLaunchState(prev => ({ ...prev, [server._id]: 'idle' }));
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Launch failed');
-      setLaunchState(prev => ({ ...prev, [pack.manifest.id]: 'idle' }));
+      setLaunchState(prev => ({ ...prev, [server._id]: 'idle' }));
     }
   }
 
-  const getStateLabel = (packId: string): string => {
-    const state = launchState[packId] ?? 'idle';
-    const labels = { idle: 'Play', syncing: 'Syncing…', launching: 'Launching…', running: 'Running' };
+  const getStateLabel = (server: Server): string => {
+    const state = launchState[server._id] ?? 'idle';
+    const isOnline = ['online', 'server_online', 'running'].includes(server.status);
+    if (state === 'idle') return isOnline ? 'PLAY' : 'OFFLINE';
+    const labels: Record<string, string> = { syncing: 'SYNCING...', launching: 'LAUNCHING...', running: 'RUNNING' };
     return labels[state];
   };
 
   return (
-    <div className="launcher-main">
-      <div className="section-title">Available Packs</div>
+    <div style={{ padding: '32px 40px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+        <h2 style={{ fontSize: '1.4rem', fontWeight: 700, color: 'var(--c-dark)' }}>Available Servers</h2>
+        
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <button className="modern-btn" onClick={loadServers} disabled={loading} style={{ width: 140, justifyContent: 'center' }}>
+            &#8635; REFRESH
+          </button>
+          {/* Logout button moved to bottom bar or here, but reference image doesn't show it here.
+              We can keep it small or remove it, but user needs a way to logout. Let's make it a small text link */}
+          <button onClick={logout} style={{ background: 'none', border: 'none', color: 'var(--c-gray)', cursor: 'pointer', textDecoration: 'underline', fontSize: '0.85rem', marginLeft: 8 }}>Logout</button>
+        </div>
+      </div>
 
-      {error && <div className="error-box" style={{ marginBottom: 16 }}>{error}</div>}
+      {error && <div className="card" style={{ borderLeft: '4px solid #ef4444', color: '#b91c1c', marginBottom: 16 }}>{error}</div>}
 
       {loading ? (
-        <div className="empty">
-          <div className="empty-icon">⏳</div>
-          <div className="empty-title">Loading packs…</div>
-        </div>
-      ) : packs.length === 0 ? (
-        <div className="empty">
-          <div className="empty-icon">📦</div>
-          <div className="empty-title">No packs available yet</div>
-          <p>Check back soon or contact your admin.</p>
-        </div>
+        <div style={{ textAlign: 'center', padding: 40, color: 'var(--c-gray)' }}>Loading servers...</div>
+      ) : servers.length === 0 ? (
+        <div style={{ textAlign: 'center', padding: 40, color: 'var(--c-gray)' }}>No servers found</div>
       ) : (
-        packs.map(pack => {
-          const state = launchState[pack.manifest.id] ?? 'idle';
-          const progress = syncProgress[pack.manifest.id] ?? 0;
-          const isBusy = state !== 'idle' && state !== 'running';
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
+          {servers.map(server => {
+            const state = launchState[server._id] ?? 'idle';
+            const isBusy = state !== 'idle' && state !== 'running';
+            const isRunning = state === 'running';
 
-          return (
-            <div key={pack._id} className="pack-card">
-              <div className="pack-card-inner">
-                <div className="pack-icon">🎮</div>
-
-                <div className="pack-info">
-                  <div className="pack-name">
-                    {pack.manifest.name}
-                    {pack.featured && (
-                      <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--yellow)', fontWeight: 600 }}>
-                        ⭐ Featured
-                      </span>
-                    )}
+            return (
+              <div key={server._id} className="card" style={{ display: 'flex', flexDirection: 'column' }}>
+                <div style={{ display: 'flex', gap: 16, marginBottom: 16 }}>
+                  {/* Server Icon Box */}
+                  <div style={{ width: 64, height: 64, background: 'var(--c-green-light)', borderRadius: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                    <span style={{ fontSize: '24px' }}>&#128452;</span>
                   </div>
-                  <div className="pack-meta">
-                    MC {pack.manifest.minecraft} · {pack.manifest.ramRecommendedGb}GB rec. · v{pack.manifest.version}
+                  
+                  {/* Server Info */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--c-green)' }}>{server.name}</div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--c-gray)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>&#9671;</span> Version: {server.config?.mincraftversion || 'Unknown'}
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--c-gray)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>&#128100;</span> Loader: {server.config?.loader || 'vanilla'}
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--c-green)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>&#128246;</span> Players: {server.playerCount ?? 0} online
+                    </div>
                   </div>
-                  {isBusy && (
-                    <>
-                      <div className="progress-bar-wrap">
-                        <div className="progress-bar-fill" style={{ width: `${progress}%` }} />
-                      </div>
-                      <div className="progress-text">{progress}% synced</div>
-                    </>
-                  )}
                 </div>
 
-                <div className="pack-actions">
+                <div style={{ marginTop: 'auto', display: 'flex', gap: 8 }}>
                   <button
-                    className="btn-play"
-                    onClick={() => void handleLaunch(pack)}
-                    disabled={isBusy || state === 'running'}
+                    onClick={() => {
+                      if ((window as any).electronAPI) {
+                        (window as any).electronAPI.openInstanceFolder(server.name);
+                      }
+                    }}
+                    style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: 8,
+                      border: 'none',
+                      background: 'var(--c-bg-dark)',
+                      color: 'var(--c-dark)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '1.2rem',
+                      flexShrink: 0
+                    }}
+                    title="Open Instance Folder"
                   >
-                    {state === 'running' ? '✓ Running' : getStateLabel(pack.manifest.id)}
+                    &#128193;
                   </button>
-                  <div className={`status-dot ${state === 'running' ? 'status-online' : state === 'idle' ? 'status-offline' : 'status-syncing'}`}>
-                    {state === 'running' ? 'LIVE' : state === 'idle' ? 'READY' : 'BUSY'}
-                  </div>
+                  <button
+                    className="modern-btn"
+                    onClick={() => void handleLaunch(server)}
+                    disabled={isBusy || isRunning}
+                    style={{ 
+                      flex: 1, 
+                      justifyContent: 'center', 
+                      background: isRunning ? '#ef4444' : ['online', 'server_online', 'running'].includes(server.status) ? '#22c55e' : '#9ca3af',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.5px'
+                    }}
+                  >
+                    <span style={{ marginRight: 8, opacity: 0.5 }}>&#9654;</span> {getStateLabel(server)}
+                  </button>
                 </div>
               </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Progress Modal */}
+      {progress && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50, backdropFilter: 'blur(4px)' }}>
+          <div className="card" style={{ width: 420, display: 'flex', flexDirection: 'column', gap: 16, background: 'var(--c-bg)', padding: '24px 32px' }}>
+            <h3 style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--c-dark)' }}>{progress.type || 'Loading...'}</h3>
+            <div style={{ fontSize: '0.9rem', color: 'var(--c-gray)' }}>{progress.phase}</div>
+            <div style={{ width: '100%', height: 10, background: 'var(--c-bg-dark)', borderRadius: 5, overflow: 'hidden' }}>
+              <div 
+                style={{ 
+                  height: '100%', 
+                  background: 'var(--c-blue)', 
+                  width: `${Math.max(0, Math.min(100, (progress.task / Math.max(1, progress.total)) * 100))}%`, 
+                  transition: 'width 0.2s ease-out' 
+                }} 
+              />
             </div>
-          );
-        })
+            <div style={{ fontSize: '0.85rem', color: 'var(--c-gray)', textAlign: 'right', fontWeight: 600 }}>
+              {Math.round((progress.task / Math.max(1, progress.total)) * 100)}%
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

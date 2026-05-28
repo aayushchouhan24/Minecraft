@@ -15,7 +15,7 @@ export default function ServerBackups({
     if (!confirm('Are you sure you want to trigger a manual backup? This will temporarily suspend world saving while zipping.')) return;
     setLoadingAction('backup');
     try {
-      const res: any = await api.post(`/api/servers/${server.config.id}/backup/manual`);
+      const res: any = await api.post(`/api/servers/${server._id}/backup/manual`);
       alert(res.data.message);
     } catch (e: any) {
       alert('Error: ' + e.message);
@@ -28,7 +28,7 @@ export default function ServerBackups({
     if (!confirm('Are you sure you want to restore? If the server is running, all current progress since the last backup will be LOST.')) return;
     setLoadingAction('restore');
     try {
-      const res: any = await api.post(`/api/servers/${server.config.id}/restore/manual`);
+      const res: any = await api.post(`/api/servers/${server._id}/restore/manual`);
       alert(res.data.message);
     } catch (e: any) {
       alert('Error: ' + e.message);

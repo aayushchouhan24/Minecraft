@@ -1,4 +1,4 @@
-import Pixxo from 'pixxo';
+import Pixxo from '@sarangkale66/pixxo-sdk-node';
 import fs from 'fs';
 
 let pixxoInstance: Pixxo | null = null;

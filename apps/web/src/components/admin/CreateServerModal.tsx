@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { api } from '../../lib/api';
 import { TIER_SPECS } from '@sherycraft/shared-types';
@@ -17,46 +17,39 @@ export default function CreateServerModal({ onClose, onCreated }: Props) {
   const dropdownRef = useRef<HTMLDivElement>(null);
   const [tierDropdownOpen, setTierDropdownOpen] = useState(false);
   const [dropdownCoords, setDropdownCoords] = useState({ top: 0, left: 0, width: 0 });
-  const [vanillaVersions, setVanillaVersions] = useState<string[]>([]);
-  const [arclightVersions, setArclightVersions] = useState<string[]>([]);
+  const [versionsCache, setVersionsCache] = useState<Record<string, string[]>>({});
+  const [versionsLoading, setVersionsLoading] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // Fetch versions for the selected runtime
   useEffect(() => {
-    fetch('https://launchermeta.mojang.com/mc/game/version_config.json')
-      .then(res => res.json())
-      .then(data => {
-        const releases = data.versions
-          .filter((v: any) => v.type === 'release')
-          .map((v: any) => v.id);
-        
-        setVanillaVersions(releases.slice(0, 50));
-        
-      })
-      .catch(err => console.error('Failed to load Mojang versions', err));
+    async function fetchVersions() {
+      if (versionsCache[runtime]) return; // Already cached
+      setVersionsLoading(true);
+      try {
+        const res: any = await api.get(`/api/servers/versions?runtime=${runtime}`);
+        const data = res.data?.data || [];
+        setVersionsCache(prev => ({ ...prev, [runtime]: data }));
+      } catch (err) {
+        console.error('Failed to load versions for', runtime, err);
+        setVersionsCache(prev => ({ ...prev, [runtime]: ['1.21.1'] })); // Fallback
+      } finally {
+        setVersionsLoading(false);
+      }
+    }
+    fetchVersions();
+  }, [runtime, versionsCache]);
 
-    fetch('https://files.hypoglycemia.icu/v1/files/arclight/minecraft')
-      .then(res => res.json())
-      .then(data => {
-        if (data && Array.isArray(data.files)) {
-          // The API returns an array of objects with a 'name' property that represents the minecraft version
-          // Filter for valid versions (e.g. 1.20, 1.21.1) and reverse sort to show latest first
-          const versions = data.files
-            .map((f: any) => f.name)
-            .filter((v: string) => v && v.match(/^1\.\d+(\.\d+)?$/))
-            .sort((a: string, b: string) => b.localeCompare(a, undefined, { numeric: true }));
-          
-          setArclightVersions(versions);
-        }
-      })
-      .catch(err => console.error('Failed to load Arclight versions', err));
-  }, []);
+  const currentVersions = useMemo(() => versionsCache[runtime] || [], [versionsCache, runtime]);
 
-  // Update version when runtime changes
+  // Update selected version if it's invalid for the new runtime
   useEffect(() => {
-    if (runtime === 'vanilla' || runtime === 'paper') {setMinecraftVersion(vanillaVersions[0] || '1.21.1');}
-    else if (runtime.startsWith('arclight') || runtime === 'forge' || runtime === 'neoforge') {setMinecraftVersion(arclightVersions[0] || '1.21.1');}
-  }, [runtime, vanillaVersions, arclightVersions]);
+    if (currentVersions.length > 0 && !currentVersions.includes(minecraftVersion)) {
+      const timer = setTimeout(() => setMinecraftVersion(currentVersions[0]), 0);
+      return () => clearTimeout(timer);
+    }
+  }, [currentVersions, minecraftVersion]);
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -91,7 +84,7 @@ export default function CreateServerModal({ onClose, onCreated }: Props) {
     }
   }
 
-  const versions = (runtime === 'vanilla' || runtime === 'paper') ? vanillaVersions : runtime.startsWith('arclight') ? arclightVersions : ['1.20.1'];
+
 
   // Handle scroll and click outside to close the dropdown if open
   useEffect(() => {
@@ -145,10 +138,11 @@ export default function CreateServerModal({ onClose, onCreated }: Props) {
                 {[
                   { id: 'vanilla', name: 'Vanilla', desc: 'Raw Mojang server. Supports all versions. No mods.' },
                   { id: 'paper', name: 'Paper', desc: 'Plugin optimized server. High TPS.' },
-                  { id: 'forge', name: 'Forge', desc: 'Classic modding API for Forge mods.' },
+                  { id: 'purpur', name: 'Purpur', desc: 'High performance Paper fork with more features.' },
+                  { id: 'fabric', name: 'Fabric', desc: 'Lightweight and fast modern mod loader.' },
                   { id: 'neoforge', name: 'NeoForge', desc: 'Modern fork of Forge. Supports newer mods.' },
-                  { id: 'arclight', name: 'Arclight NeoForge', desc: 'Supports Plugins + Mods. Stable versions only.' },
-                  { id: 'arclight-optimized', name: 'Arclight Optimized', desc: 'Maximum performance. Pre-installed optimizations.' },
+                  { id: 'forge', name: 'Forge', desc: 'Classic modding API for Forge mods.' },
+                  { id: 'arclight', name: 'Arclight', desc: 'Supports Plugins + Mods. Stable versions only.' },
                 ].map(r => {
                   const selected = runtime === r.id;
                   return (
@@ -171,12 +165,22 @@ export default function CreateServerModal({ onClose, onCreated }: Props) {
               <label className="pixel-label" htmlFor="srv-name">Server Name</label>
               <input id="srv-name" className="pixel-input" value={name} onChange={e => setName(e.target.value)}
                 placeholder="survival, skyblock…" required maxLength={64} />
+              {name && (
+                <div style={{ fontSize: 11, color: 'var(--c-text-muted)', marginTop: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ color: 'var(--c-blue)' }}>Domain:</span> 
+                  {name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'server'}.mk.aayushchouhan.in
+                </div>
+              )}
             </div>
 
             <div style={{ marginBottom: 16 }}>
               <label className="pixel-label">Minecraft Version</label>
-              <select className="pixel-input" value={minecraftVersion} onChange={e => setMinecraftVersion(e.target.value)}>
-                {versions.map(v => <option key={v} value={v}>{v}</option>)}
+              <select className="pixel-input" value={minecraftVersion} onChange={e => setMinecraftVersion(e.target.value)} disabled={versionsLoading}>
+                {versionsLoading ? (
+                  <option>Loading versions...</option>
+                ) : (
+                  currentVersions.map(v => <option key={v} value={v}>{v}</option>)
+                )}
               </select>
             </div>
 

@@ -7,6 +7,7 @@ export default function HeroButtons() {
   const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setMounted(true);
     try {
       const user = localStorage.getItem('sc_user');
@@ -15,7 +16,9 @@ export default function HeroButtons() {
         const parsed = JSON.parse(user);
         if (parsed.role === 'admin') setIsAdmin(true);
       }
-    } catch {}
+    } catch {
+      // ignore
+    }
   }, []);
 
   if (!mounted) return <div style={{ height: 56 }}></div>;

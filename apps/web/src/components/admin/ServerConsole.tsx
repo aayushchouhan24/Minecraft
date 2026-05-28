@@ -1,8 +1,6 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { io, Socket } from 'socket.io-client';
-import { Play, Square, RotateCcw } from 'lucide-react';
 
 interface ServerConsoleProps {
   serverId: string;
@@ -10,50 +8,46 @@ interface ServerConsoleProps {
   serverStatus?: string;
 }
 
-export default function ServerConsole({ serverId, apiUrl, serverStatus }: ServerConsoleProps) {
+export default function ServerConsole({ serverId, apiUrl }: ServerConsoleProps) {
   const [logs, setLogs] = useState<string[]>([]);
-  const [socket, setSocket] = useState<Socket | null>(null);
   const [command, setCommand] = useState('');
   const [agentConnected, setAgentConnected] = useState(false);
   const logsEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const token = localStorage.getItem('sc_access_token');
-    // Connect to the backend WebSocket
-    const newSocket = io(apiUrl, {
-      path: '/socket.io/',
-      transports: ['websocket'],
-      auth: { token },
-    });
+    if (!token) return;
+    
+    setLogs(['[SYSTEM] Connecting to console stream...']);
+    const es = new EventSource(`${apiUrl}/api/servers/${serverId}/stream?token=${token}`);
 
-    newSocket.on('connect', () => {
-      setLogs(prev => [...prev, '[SYSTEM] Connected to console websocket.']);
-      newSocket.emit('subscribe_console', { serverId });
-    });
+    es.onopen = () => {
+      setLogs(prev => [...prev, '[SYSTEM] Connected to console stream.']);
+    };
 
-    newSocket.on('connect_error', (err) => {
-      setLogs(prev => [...prev, `[SYSTEM] Connection error: ${err.message}`]);
-    });
+    es.onerror = () => {
+      setLogs(prev => [...prev, '[SYSTEM] Connection error. Retrying...'].slice(-1000));
+    };
 
-    newSocket.on('console_log', (data: { serverId: string, log: string }) => {
-      if (data.serverId === serverId) {
-        setLogs(prev => [...prev, data.log].slice(-1000)); // keep last 1000 lines
+    es.onmessage = (e) => {
+      try {
+        const data = JSON.parse(e.data);
+        if (data.type === 'logs') {
+          setLogs(prev => [...prev, ...data.lines].slice(-1000));
+        } else if (data.type === 'live_status') {
+          if (typeof data.payload?.agentConnected === 'boolean') {
+            setAgentConnected(data.payload.agentConnected);
+            setLogs(prev => [...prev, `[SYSTEM] Agent ${data.payload.agentConnected ? 'connected' : 'disconnected'}.`].slice(-1000));
+          }
+        }
+      } catch {
+        // Ignore parse errors
       }
-    });
-
-    newSocket.on('agent_status', (data: { connected: boolean }) => {
-      setAgentConnected(data.connected);
-      setLogs(prev => [...prev, `[SYSTEM] Minecraft Server Instance ${data.connected ? 'connected live' : 'disconnected'}.`].slice(-1000));
-    });
-
-    newSocket.on('disconnect', () => {
-      setLogs(prev => [...prev, '[SYSTEM] Disconnected from console websocket.']);
-    });
-
-    setSocket(newSocket);
+    };
 
     return () => {
-      newSocket.disconnect();
+      es.close();
+      setLogs(prev => [...prev, '[SYSTEM] Disconnected from console stream.']);
     };
   }, [serverId, apiUrl]);
 
@@ -61,14 +55,27 @@ export default function ServerConsole({ serverId, apiUrl, serverStatus }: Server
     logsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [logs]);
 
-  function sendCommand(e: React.FormEvent) {
+  async function sendCommand(e: React.FormEvent) {
     e.preventDefault();
-    if (!command.trim() || !socket) return;
+    if (!command.trim()) return;
     
-    // Optimistic log
-    setLogs(prev => [...prev, `> ${command}`]);
-    socket.emit('send_command', { serverId, command });
+    setLogs(prev => [...prev, `> ${command}`].slice(-1000));
+    const currentCommand = command;
     setCommand('');
+    
+    try {
+      const token = localStorage.getItem('sc_access_token');
+      await fetch(`${apiUrl}/api/servers/${serverId}/command`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ command: currentCommand })
+      });
+    } catch (err) {
+      setLogs(prev => [...prev, `[SYSTEM] Failed to send command: ${err}`].slice(-1000));
+    }
   }
 
   return (
@@ -85,9 +92,18 @@ export default function ServerConsole({ serverId, apiUrl, serverStatus }: Server
       </div>
       
       <div className="scroll-y-hidden" style={{ flex: 1, background: '#111', color: '#eee', padding: 16, fontFamily: 'monospace', fontSize: 13, display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {logs.map((log, i) => (
-          <div key={i} style={{ wordBreak: 'break-word', whiteSpace: 'pre-wrap', lineHeight: '1.4' }}>{log}</div>
-        ))}
+        {logs.map((log, i) => {
+          // Clean ANSI escape sequences and leftover bracket color codes (like [32m, [m)
+          const cleanLog = log
+            .replace(/[\u001b\u009b][[()#;?]*(?:[0-9]{1,4}(?:;[0-9]{0,4})*)?[0-9A-ORZcf-nqry=><]/g, '')
+            .replace(/\[\d+m/g, '')
+            .replace(/\[m/g, '');
+          return (
+            <div key={i} style={{ wordBreak: 'break-word', whiteSpace: 'pre-wrap', lineHeight: '1.4' }}>
+              {cleanLog}
+            </div>
+          );
+        })}
         <div ref={logsEndRef} />
       </div>
       

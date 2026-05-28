@@ -8,7 +8,7 @@ export const miniTier: TierPreset = {
   viewDistance: 8,
   simulationDistance: 6,
   networkCompressionThreshold: 256,
-  chunkThreads: 2,
+  chunkThreads: 1,
   chunkIoThreads: 1,
   autosaveInterval: 6000,
   autosaveChunkLimits: 16,
@@ -19,18 +19,18 @@ export const miniTier: TierPreset = {
     misc: 12,
     water: 12,
     villagers: 24,
-    flyingMonsters: 32
+    flyingMonsters: 32,
   },
   mergeRadius: { item: 3.5, exp: 5.0 },
   mobcaps: { monsters: 70, animals: 10, waterAnimals: 5, waterAmbient: 5, ambient: 5 },
   hopperTuning: { ticksPerItem: 8, ticksPerAmount: 1 },
   regionCacheSizes: 256,
-  asyncChunkSettings: true,
+  asyncChunkSettings: false,
   paperOptimizations: {
     'optimize-explosions': true,
-    'mob-spawner-tick-rate': 1,
-    'disable-chest-cat-detection': false,
+    'mob-spawner-tick-rate': 2,
+    'disable-chest-cat-detection': true,
     'armor-stands-do-collision-entity-lookups': false,
-    'armor-stands-tick': false
-  }
+    'armor-stands-tick': false,
+  },
 };

@@ -24,6 +24,7 @@
   --c-red-dark: #b91c1c;
 
   --c-yellow: #fcd34d;
+  --c-yellow-hover: #ffe477;
   --c-yellow-dark: #b45309;
 
   /* Fonts */
@@ -186,7 +187,7 @@ body {
 
 /* Utility */
 .pixel-container {
-  max-width: 1200px;
+  width: 1024px;
   margin: 0 auto;
   padding: 0 24px;
 }
@@ -423,4 +424,54 @@ body {
 }
 .scroll-y-hidden::-webkit-scrollbar {
   display: none;
+}
+
+
+@media (max-width: 1024px) {
+  .pixel-container {
+    width: 100%;
+    padding: 0 12px;
+  }
+}
+
+/* ============================================================
+   GLOBAL SCROLLBAR (MC THEMED)
+   ============================================================ */
+/* Thin Minecraft Slime Scrollbar */
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #1b2f1b;
+}
+
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(
+    180deg,
+    #8cff72 0%,
+    #5edc4d 50%,
+    #38b62d 100%
+  );
+
+  border: 1px solid #245224;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(
+    180deg,
+    #a6ff8f 0%,
+    #73f760 50%,
+    #44d63a 100%
+  );
+}
+
+::-webkit-scrollbar-thumb:active {
+  background: #2f8d28;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
 }

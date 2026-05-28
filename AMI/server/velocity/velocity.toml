@@ -1,0 +1,35 @@
+# Velocity Proxy Configuration
+# Target: play.sherycraft.com (Network Entry Gateway)
+config-version = "2.7"
+
+bind = "0.0.0.0:25565"
+motd = "<#09add3>SheryCraft Network</#09add3>"
+show-max-players = 999
+online-mode = false
+prevent-client-proxy-connections = false
+player-info-forwarding-mode = "modern"
+
+[servers]
+backend-server = "127.0.0.1:25567"
+
+
+# Our plugin intercepts joins instantly, but Velocity requires a fallback just in case
+try = [
+  "backend-server"
+]
+
+[forced-hosts]
+
+[advanced]
+compression-threshold = 256
+compression-level = -1
+login-ratelimit = 3000
+connection-timeout = 5000
+read-timeout = 30000
+tcp-fast-open = true
+bungee-plugin-message-channel = false
+show-ping-requests = false
+failover-on-unexpected-server-disconnect = true
+announce-proxy-commands = true
+log-command-executions = false
+log-player-connections = true

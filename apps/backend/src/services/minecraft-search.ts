@@ -504,7 +504,7 @@ function semanticScore(r: MinecraftResource) {
 function dedupeResources(resources: MinecraftResource[]) {
   const map = new Map<string, MinecraftResource>()
   for (const r of resources) {
-    const key = r.name.toLowerCase()
+    const key = `${r.provider}-${r.name.toLowerCase()}`
     if (!map.has(key)) {
       map.set(key, r)
       continue

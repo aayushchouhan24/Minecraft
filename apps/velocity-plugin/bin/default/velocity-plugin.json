@@ -1,0 +1,1 @@
+{"id":"sherycraft-auth-proxy","name":"SheryCraft Auth Proxy","version":"1.0","description":"Custom JWT authentication proxy for SheryCraft","authors":[],"dependencies":[],"main":"com.sherycraft.auth.SheryCraftAuthPlugin"}

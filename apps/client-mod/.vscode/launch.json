@@ -1,0 +1,27 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "java",
+      "request": "launch",
+      "name": "Client",
+      "presentation": {
+        "group": "Mod Development - sherycraft-client-auth",
+        "order": 0
+      },
+      "projectName": "sherycraft-client-auth",
+      "mainClass": "net.neoforged.devlaunch.Main",
+      "args": [
+        "@D:\\Sheryians\\Minecraft\\apps\\client-mod\\build\\moddev\\clientRunProgramArgs.txt"
+      ],
+      "vmArgs": [
+        "@D:\\Sheryians\\Minecraft\\apps\\client-mod\\build\\moddev\\clientRunVmArgs.txt",
+        "-Dfml.modFolders\u003dsherycraftauth%%D:\\Sheryians\\Minecraft\\apps\\client-mod\\bin\\main"
+      ],
+      "cwd": "${workspaceFolder}\\run",
+      "env": {},
+      "console": "internalConsole",
+      "shortenCommandLine": "none"
+    }
+  ]
+}

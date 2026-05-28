@@ -11,7 +11,7 @@
     "clean": "pnpm -r run clean && rimraf node_modules",
     "backend": "pnpm --filter @sherycraft/backend dev",
     "web": "pnpm --filter @sherycraft/web dev",
-    "admin": "pnpm --filter @sherycraft/admin dev"
+    "launcher": "pnpm --filter launcher dev"
   },
   "devDependencies": {
     "@typescript-eslint/eslint-plugin": "^7.0.0",

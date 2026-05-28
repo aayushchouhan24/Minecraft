@@ -1,25 +1,17 @@
 import { RuntimePreset } from '../types';
-import { COMMON_JVM_FLAGS, COMMON_SERVER_PROPERTIES, MODULES } from '../common';
+import { G1GC_FLAGS, COMMON_SERVER_PROPERTIES, MODULES } from '../common';
 
+// Paper: G1GC always. Strict plugin list per spec.
 export const paperRuntime: RuntimePreset = {
   id: 'paper',
   supportsPlugins: true,
   supportsMods: false,
-  flags: [...COMMON_JVM_FLAGS],
+  flags: [...G1GC_FLAGS],
   plugins: [
-    MODULES.LuckPerms,
-    MODULES.CoreProtect,
-    MODULES.Vault,
-    MODULES.ProtocolLib,
-    MODULES.PlaceholderAPI,
-    MODULES.EssentialsX,
-    MODULES.TAB,
-    MODULES.spark,
     MODULES.ViaVersion,
     MODULES.ViaBackwards,
-    MODULES.ExploitFixer,
-    MODULES.IllegalStack,
-    MODULES.SheryCraftAuthPlugin
+    MODULES.spark,
+    MODULES.Chunky,
   ],
   mods: [],
   configs: {
@@ -35,15 +27,15 @@ export const paperRuntime: RuntimePreset = {
         'query-plugins': true,
         'deprecated-verbose': false,
         'shutdown-message': 'Server closed',
-        'minimum-api': 'none'
+        'minimum-api': 'none',
       },
       'spawn-limits': {
         'monsters': 70,
         'animals': 10,
         'water-animals': 5,
         'water-ambient': 20,
-        'ambient': 15
-      }
+        'ambient': 15,
+      },
     },
     'spigot.yml': {
       'settings': {
@@ -56,39 +48,41 @@ export const paperRuntime: RuntimePreset = {
         'timeout-time': 60,
         'restart-on-crash': true,
         'restart-script': './start.sh',
-        'netty-threads': 4
-      }
-    },
-    'paper-global.yml': {
-      'unsupported-settings': {
-        'allow-permanent-block-break-exploits': false,
-        'allow-piston-duplication': false,
-        'allow-headless-pistons': false
+        'netty-threads': 4,
       },
-      'packet-limiter': {
-        'kick-message': '&cToo many packets, please try again later.',
-        'limits': {
-          'all': {
-            'interval': 7.0,
-            'max-packet-rate': 500.0
-          }
-        }
-      }
     },
-    'paper-world-defaults.yml': {
-      'delay-chunk-unloads-by': '10s',
-      'prevent-moving-into-unloaded-chunks': true,
-      'optimize-explosions': true,
-      'disable-method-profiler': true,
-      'entity-tracking-range': {
-        'players': 48,
-        'animals': 48,
-        'monsters': 48,
-        'misc': 32,
-        'display': 128,
-        'other': 64
-      },
-      'tick-inactive-villagers': false
-    }
-  }
+    // Raw string — Paper 1.19+ stores this under config/ and merges on boot,
+    // but writing verbatim guarantees the velocity secret is never overwritten.
+    'config/paper-global.yml': [
+      'proxies:',
+      '  velocity:',
+      '    enabled: true',
+      '    online-mode: false',
+      '    secret: "sherycraft_velocity_forwarding_secret_2026"',
+      'unsupported-settings:',
+      '  allow-permanent-block-break-exploits: false',
+      '  allow-piston-duplication: false',
+      '  allow-headless-pistons: false',
+      'packet-limiter:',
+      '  kick-message: "&cToo many packets, please try again later."',
+      '  limits:',
+      '    all:',
+      '      interval: 7.0',
+      '      max-packet-rate: 500.0',
+    ].join('\n'),
+    'config/paper-world-defaults.yml': [
+      'delay-chunk-unloads-by: "10s"',
+      'prevent-moving-into-unloaded-chunks: true',
+      'optimize-explosions: true',
+      'disable-method-profiler: true',
+      'entity-tracking-range:',
+      '  players: 48',
+      '  animals: 48',
+      '  monsters: 48',
+      '  misc: 32',
+      '  display: 128',
+      '  other: 64',
+      'tick-inactive-villagers: false',
+    ].join('\n'),
+  },
 };

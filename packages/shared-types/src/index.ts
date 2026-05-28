@@ -87,6 +87,7 @@ export interface ServerInstance {
   name: string;
   config: ServerConfig | string;
   ip?: string;
+  subdomain?: string;
   status: string;
   statusMessage?: string;
   instanceId?: string;
@@ -95,6 +96,11 @@ export interface ServerInstance {
   backupFileId?: string;
   ownerId: string;
   agentSecret?: string;
+  clientPackIds?: string[];
+  clientMods?: any[];
+  clientResourcePacks?: any[];
+  clientShaders?: any[];
+  clientManifest?: any;
   createdAt: string;
   updatedAt: string;
 }
@@ -113,6 +119,21 @@ export interface AgentCommandAck {
   error?: string;
 }
 
+export interface TelemetryMetrics {
+  cpuPercent: number;
+  ramUsedGb: number;
+  ramTotalGb: number;
+  tps: number;
+  playerCount: number;
+  diskUsedGb: number;
+  diskTotalGb: number;
+  networkRxKbps: number;
+  networkTxKbps: number;
+  uptimeSeconds: number;
+  idleTimeSeconds: number;
+  onlinePlayers: { name: string; uuid: string }[];
+}
+
 export interface TierSpec {
   instanceType: string;
   ram: string;
@@ -121,7 +142,7 @@ export interface TierSpec {
 }
 
 export const TIER_SPECS: Record<ServerTier, TierSpec> = {
-  mini:       { instanceType: 't3.large',     ram: '2GB',  vcpu: 2,  pricePerHour: 0.02 },
+  mini:       { instanceType: 'c7a.large',     ram: '2GB',  vcpu: 2,  pricePerHour: 0.02 },
   small:      { instanceType: 'c7a.xlarge',   ram: '4GB',  vcpu: 4,  pricePerHour: 0.04 },
   medium:     { instanceType: 'c7a.2xlarge',  ram: '8GB',  vcpu: 8,  pricePerHour: 0.08 },
   large:      { instanceType: 'c7a.4xlarge',  ram: '16GB', vcpu: 16, pricePerHour: 0.17 },
